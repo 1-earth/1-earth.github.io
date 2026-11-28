@@ -53,7 +53,7 @@
       color: #6d655a;
     }
     body.night .hint { color: #b7ad9e; }
-    .row { display: flex; gap: 6px; margin-top: 8px; }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     button {
       pointer-events: auto;
       font: inherit;
@@ -85,6 +85,26 @@
     }
     body.night #credit { color: #b7ad9e; }
     #credit a { color: inherit; }
+    body.pad #credit {
+      left: 50%;
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      width: max-content;
+      max-width: calc(100vw - 230px);
+      transform: translateX(-50%);
+      text-align: center;
+    }
+    body.pad #hud {
+      top: calc(14px + env(safe-area-inset-top));
+      left: calc(14px + env(safe-area-inset-left));
+      z-index: 4;
+      max-width: calc(100vw - 158px);
+    }
+    body.pad #minimap {
+      top: calc(14px + env(safe-area-inset-top));
+      right: calc(14px + env(safe-area-inset-right));
+    }
+    #players { display: none; }
+    body.pad #players { display: block; }
     #stars {
       margin-top: 8px;
       letter-spacing: 0.18em;
@@ -149,37 +169,109 @@
     }
     body.night #minimap { background: rgba(16, 21, 31, 0.72); }
     #mp {
-      position: absolute;
+      position: fixed;
       right: 14px;
       bottom: 36px;
       z-index: 3;
-      width: min(220px, calc(100vw - 28px));
+      width: min(240px, calc(100vw - 28px));
       padding: 8px;
       background: rgba(244, 239, 230, 0.92);
       border: 1px solid rgba(42, 38, 31, 0.35);
+      pointer-events: auto;
     }
     body.night #mp { background: rgba(20, 27, 39, 0.9); }
-    #mp p { margin-top: 6px; font-size: 11px; line-height: 1.35; word-break: break-all; }
+    body.pad #mp { display: none; }
+    body.pad.mp-open #mp {
+      display: block;
+      position: static;
+      width: 100%;
+      margin-top: 8px;
+      padding: 8px 0 0;
+      background: transparent;
+      border: none;
+      border-top: 1px solid rgba(42, 38, 31, 0.25);
+    }
+    body.night.pad.mp-open #mp {
+      background: transparent;
+      border-top-color: rgba(239, 230, 212, 0.28);
+    }
+    #mp p { margin-top: 6px; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
     #mp input {
       width: 100%;
       margin-top: 6px;
       font: inherit;
-      font-size: 12px;
+      font-size: 14px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
       padding: 4px 6px;
       color: inherit;
       background: transparent;
       border: 1px solid currentColor;
     }
+    #mp-qr { margin-top: 8px; }
+    #mp-room, .room-line { letter-spacing: 0.16em; font-size: 13px; }
+    #mp-room b, .room-line b { font-weight: normal; }
+    #mp-qr-card {
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+      padding: 6px;
+      text-align: center;
+      background: #f4efe6;
+      color: #1a1612;
+      border: 1px solid currentColor;
+      cursor: pointer;
+    }
+    #mp-qr-canvas {
+      display: block;
+      width: 132px;
+      height: 132px;
+      margin: 0 auto;
+      image-rendering: pixelated;
+    }
+    #mp-qr-card span { display: block; margin-top: 4px; font-size: 11px; letter-spacing: 0.08em; }
+    #mp-qr-local { margin-top: 6px; font-size: 11px; line-height: 1.35; }
+    #qr-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 6;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(42, 38, 31, 0.45);
+    }
+    #qr-modal[hidden] { display: none; }
+    #qr-modal .card {
+      width: min(320px, 100%);
+      padding: 16px;
+      text-align: center;
+      background: rgba(244, 239, 230, 0.97);
+      border: 1px solid rgba(42, 38, 31, 0.4);
+      color: #2a261f;
+    }
+    body.night #qr-modal .card { background: rgba(20, 27, 39, 0.97); color: #efe6d4; }
+    #qr-modal canvas {
+      display: block;
+      width: 220px;
+      height: 220px;
+      margin: 8px auto 0;
+      background: #f4efe6;
+      image-rendering: pixelated;
+    }
+    #qr-modal-url { margin-top: 8px; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
+    #qr-modal .row { justify-content: center; }
     #debug {
       position: absolute;
       left: 14px;
       bottom: 64px;
-      z-index: 3;
+      z-index: 4;
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
       max-width: 280px;
     }
+    body.pad #debug { bottom: calc(168px + env(safe-area-inset-bottom)); }
     #splash {
       position: absolute;
       inset: 0;
@@ -203,31 +295,48 @@
       position: absolute;
       left: 0;
       right: 0;
-      bottom: 28px;
+      bottom: calc(12px + env(safe-area-inset-bottom));
       z-index: 3;
       display: none;
       justify-content: space-between;
-      padding: 0 16px;
+      align-items: flex-end;
+      padding: 0 12px;
       pointer-events: none;
     }
     body.pad #pads { display: flex; }
-    .stick {
-      pointer-events: auto;
-      width: 108px;
-      height: 108px;
-      border: 1px solid currentColor;
-      border-radius: 50%;
-      background: rgba(244, 239, 230, 0.45);
-      touch-action: none;
-    }
-    body.night .stick { background: rgba(20, 27, 39, 0.45); }
-    #pad-actions {
-      pointer-events: auto;
+    .thumb {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      align-self: flex-end;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
     }
+    .thumb button {
+      pointer-events: auto;
+      min-width: 72px;
+      min-height: 44px;
+      padding: 8px 12px;
+    }
+    .stick {
+      pointer-events: auto;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 96px;
+      height: 96px;
+      border: 1px solid currentColor;
+      border-radius: 50%;
+      background: rgba(244, 239, 230, 0.55);
+      touch-action: none;
+    }
+    .stick span {
+      pointer-events: none;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    body.night .stick { background: rgba(20, 27, 39, 0.55); }
   </style>
 </head>
 <body>
@@ -235,47 +344,73 @@
   <div id="hurt" aria-hidden="true"><i id="hurt-n"></i><i id="hurt-e"></i><i id="hurt-s"></i><i id="hurt-w"></i></div>
   <div id="hud">
     <h1>KR CITY</h1>
-    <p class="hint">WASD move. Arrows shoot. E car. R mutes the radio. N next song. Drag looks around, then the camera comes back.</p>
     <div id="stars" aria-live="polite"></div>
     <div class="meter" id="hp-meter" title="Health"><span id="hp"></span></div>
     <div class="meter" id="car-meter" title="Car" hidden><span id="carhp"></span></div>
     <div class="row">
       <button id="night" type="button" aria-pressed="false">Night</button>
       <button id="whole" type="button">Whole map</button>
-      <button id="pad" type="button">Pad</button>
+      <button id="pad" type="button" aria-pressed="false">Pad</button>
+      <button id="players" type="button" aria-pressed="false" aria-controls="mp">Players</button>
     </div>
     <p id="status" role="status">Drawing London…</p>
+    <div id="mp">
+      <div class="row">
+        <button id="mp-host" type="button">Host</button>
+        <button id="mp-join" type="button">Join</button>
+      </div>
+      <input id="mp-code" type="text" inputmode="text" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Room code" aria-label="Room code">
+      <div id="mp-qr" hidden>
+        <p id="mp-room">ROOM <b id="mp-room-code">----</b></p>
+        <button id="mp-qr-card" type="button" aria-label="Enlarge room QR code">
+          <canvas id="mp-qr-canvas" width="132" height="132"></canvas>
+          <span>Scan to join</span>
+        </button>
+        <p id="mp-qr-local" hidden>This is a local address. A phone on another network needs the public page.</p>
+      </div>
+      <p id="mp-status">Others appear on your street. Traffic around you stays live.</p>
+    </div>
   </div>
   <button id="radio-label" type="button" hidden></button>
   <p id="banner" hidden></p>
   <canvas id="minimap" width="116" height="116" aria-hidden="true"></canvas>
-  <div id="mp">
-    <div class="row">
-      <button id="mp-host" type="button">Host</button>
-      <button id="mp-join" type="button">Join</button>
-    </div>
-    <input id="mp-code" type="text" inputmode="text" autocomplete="off" placeholder="Room code" aria-label="Room code">
-    <p id="mp-status">Others appear on your street. Traffic around you stays live.</p>
-  </div>
   <div id="debug" hidden>
     <button type="button" data-d="star">+ star</button>
     <button type="button" data-d="heal">Heal</button>
     <button type="button" data-d="clear">Clear wanted</button>
   </div>
   <div id="pads">
-    <div id="stick-move" class="stick" aria-label="Move"></div>
-    <div id="pad-actions">
-      <button id="pad-e" type="button">E</button>
-      <button id="pad-r" type="button">Radio</button>
+    <div class="thumb">
+      <button id="pad-e" type="button">Car</button>
+      <div id="stick-move" class="stick" aria-label="Move"><span>Move</span></div>
     </div>
-    <div id="stick-aim" class="stick" aria-label="Aim"></div>
+    <div class="thumb">
+      <button id="pad-r" type="button">Radio</button>
+      <div id="stick-aim" class="stick" aria-label="Turn"><span>Turn</span></div>
+    </div>
   </div>
   <div id="splash">
     <div class="card">
       <p class="kicker">KR CITY</p>
-      <p class="hint">The City of London. The camera follows you.</p>
+      <!-- <p class="hint">The City of London. The camera follows you.</p> -->
+      <p class="hint" id="hint-keys">WASD move. Left and right turn the view. Up and down shoot. E car. R mute. N next song. Drag looks around, then comes back.</p>
+      <p class="hint" id="hint-pad" hidden>Left stick moves. Right stick turns, and shoots up and down. Car gets in and out. Radio mutes.</p>
+    
       <div class="row" style="justify-content: center;">
         <button id="begin" type="button">Walk</button>
+      </div>
+    </div>
+  </div>
+  <div id="qr-modal" hidden role="dialog" aria-modal="true" aria-label="Scan to join the room">
+    <div class="card">
+      <p class="kicker">Scan to join</p>
+      <p class="room-line">ROOM <b id="qr-modal-code">----</b></p>
+      <canvas id="qr-modal-canvas" width="220" height="220"></canvas>
+      <p id="qr-modal-url"></p>
+      <p id="qr-modal-local" hidden>This is a local address. A phone on another network needs the public page.</p>
+      <div class="row">
+        <button id="qr-copy" type="button">Copy link</button>
+        <button id="qr-close" type="button">Close</button>
       </div>
     </div>
   </div>
@@ -311,9 +446,9 @@
     beige: "#d9cbb2", yellow: "#e2c56a", orange: "#d48741", silver: "#c5c8cc"
   };
   const DAY = {
-    fog: "#b7aea0", land: "#e6dfd2", park: "#7ea36a", wood: "#5e8a56",
-    water: "#7fa4b8", road: "#b7aa96", roadMain: "#8f8272", path: "#d3cbbd",
-    brick: "#c48b6a", stone: "#d5cec2", glass: "#8eafc0", window: "#f0c56b", windowHot: "#fff1c2"
+    fog: "#c9b09f", land: "#ead4c2", park: "#86a86c", wood: "#628a54",
+    water: "#86a8b6", road: "#c2ae96", roadMain: "#9a8874", path: "#dccdb8",
+    brick: "#cc9070", stone: "#e0d0c0", glass: "#96b0bc", window: "#f0c56b", windowHot: "#fff1c2"
   };
   const NIGHT = {
     fog: "#10151f", land: "#2c3444", park: "#1c3326", wood: "#163026",
@@ -330,6 +465,7 @@
   let bufW = 2;
   let bufH = 2;
   let cam = { x: 0, y: 0 };
+  let camYaw = Math.PI / 2;
   let scale = START.scale;
   let night = false;
   let template = "";
@@ -360,6 +496,15 @@
     return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
   }
 
+  function warmHex(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const mix = (v, toward) => Math.max(0, Math.min(255, Math.round(v * 0.84 + toward * 0.16)));
+    const r = mix((n >> 16) & 255, 236);
+    const g = mix((n >> 8) & 255, 186);
+    const b = mix(n & 255, 150);
+    return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
   function parseColour(value) {
     if (!value || typeof value !== "string") return null;
     const c = value.trim().toLowerCase();
@@ -369,27 +514,50 @@
     return null;
   }
 
-  function toMap(lon, lat, h) {
-    const east = (lon - ORIGIN.lon) * M_PER_LON;
-    const north = (lat - ORIGIN.lat) * M_PER_LAT;
-    const p = (east + north) * SIN45;
-    const q = (east - north) * SIN45;
-    return {
-      x: (p + q) * K,
-      y: ((q - p) * K) / 2 - (h || 0) * KZ
-    };
+  function rawProject(e, n) {
+    const p = (e + n) * SIN45;
+    const q = (e - n) * SIN45;
+    return { x: (p + q) * K, y: ((q - p) * K) / 2 };
   }
 
-  function toLonLat(x, y) {
+  function rawUnproject(x, y) {
     const sum = x / K;
     const diff = (2 * y) / K;
     const p = (sum - diff) / 2;
     const q = (sum + diff) / 2;
-    const east = (p + q) * SIN45;
-    const north = (p - q) * SIN45;
+    return { e: (p + q) * SIN45, n: (p - q) * SIN45 };
+  }
+
+  function projectMetres(e, n) {
+    const turn = Math.PI / 2 - camYaw;
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    const de = e - player.e;
+    const dn = n - player.n;
+    const spun = rawProject(de * c - dn * s, de * s + dn * c);
+    const zero = rawProject(0, 0);
+    const base = rawProject(player.e, player.n);
+    return { x: base.x + spun.x - zero.x, y: base.y + spun.y - zero.y };
+  }
+
+  function toMap(lon, lat, h) {
+    const m = projectMetres((lon - ORIGIN.lon) * M_PER_LON, (lat - ORIGIN.lat) * M_PER_LAT);
+    m.y -= (h || 0) * KZ;
+    return m;
+  }
+
+  function toLonLat(x, y) {
+    const base = rawProject(player.e, player.n);
+    const zero = rawProject(0, 0);
+    const rel = rawUnproject(x - base.x + zero.x, y - base.y + zero.y);
+    const turn = camYaw - Math.PI / 2;
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    const e = player.e + rel.e * c - rel.n * s;
+    const n = player.n + rel.e * s + rel.n * c;
     return {
-      lon: ORIGIN.lon + east / M_PER_LON,
-      lat: ORIGIN.lat + north / M_PER_LAT
+      lon: ORIGIN.lon + e / M_PER_LON,
+      lat: ORIGIN.lat + n / M_PER_LAT
     };
   }
 
@@ -505,14 +673,20 @@
     const pad = 900;
     const hw = (bufW * PIXEL) / scale / 2 + pad;
     const hh = (bufH * PIXEL) / scale / 2 + pad;
-    const sw = toLonLat(cam.x - hw, cam.y + hh);
-    const ne = toLonLat(cam.x + hw, cam.y - hh);
-    return {
-      west: Math.min(sw.lon, ne.lon),
-      east: Math.max(sw.lon, ne.lon),
-      south: Math.min(sw.lat, ne.lat),
-      north: Math.max(sw.lat, ne.lat)
-    };
+    const corners = [
+      toLonLat(cam.x - hw, cam.y - hh),
+      toLonLat(cam.x + hw, cam.y - hh),
+      toLonLat(cam.x - hw, cam.y + hh),
+      toLonLat(cam.x + hw, cam.y + hh)
+    ];
+    let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+    for (let i = 0; i < corners.length; i++) {
+      west = Math.min(west, corners[i].lon);
+      east = Math.max(east, corners[i].lon);
+      south = Math.min(south, corners[i].lat);
+      north = Math.max(north, corners[i].lat);
+    }
+    return { west: west, east: east, south: south, north: north };
   }
 
   function lonToTileX(lon, z) {
@@ -1039,34 +1213,204 @@
     ctx.stroke();
   }
 
+  function screenBox() {
+    const pad = 40;
+    const hw = (bufW * PIXEL) / scale / 2 + pad;
+    const hh = (bufH * PIXEL) / scale / 2 + pad;
+    const corners = [
+      toLonLat(cam.x - hw, cam.y - hh),
+      toLonLat(cam.x + hw, cam.y - hh),
+      toLonLat(cam.x - hw, cam.y + hh),
+      toLonLat(cam.x + hw, cam.y + hh)
+    ];
+    let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+    for (let i = 0; i < corners.length; i++) {
+      west = Math.min(west, corners[i].lon);
+      east = Math.max(east, corners[i].lon);
+      south = Math.min(south, corners[i].lat);
+      north = Math.max(north, corners[i].lat);
+    }
+    return { west: west, east: east, south: south, north: north };
+  }
+
+  function spotHash(e, n) {
+    const x = Math.sin(e * 12.9898 + n * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  }
+
+  function sprinkle(ring, holes, step, limit, drawAt) {
+    if (scale < 0.55 || !ring || ring.length < 3) return;
+    const box = ringBox(ring);
+    const view = screenBox();
+    const west = Math.max(box.minLon, view.west);
+    const east = Math.min(box.maxLon, view.east);
+    const south = Math.max(box.minLat, view.south);
+    const north = Math.min(box.maxLat, view.north);
+    if (west >= east || south >= north) return;
+    const a = toEN(west, south);
+    const b = toEN(east, north);
+    const minE = Math.min(a.e, b.e);
+    const maxE = Math.max(a.e, b.e);
+    const minN = Math.min(a.n, b.n);
+    const maxN = Math.max(a.n, b.n);
+    const spanE = Math.max(step, maxE - minE);
+    const spanN = Math.max(step, maxN - minN);
+    let mul = 1;
+    while ((spanE / (step * mul)) * (spanN / (step * mul)) > limit && mul < 16) mul++;
+    const gap = step * mul;
+    let left = limit;
+    for (let e = Math.floor(minE / gap) * gap; e <= maxE && left > 0; e += gap) {
+      for (let n = Math.floor(minN / gap) * gap; n <= maxN && left > 0; n += gap) {
+        const rough = screenEN(e, n);
+        if (rough.x < -40 || rough.y < -40 || rough.x > bufW + 40 || rough.y > bufH + 40) continue;
+        const je = e + (spotHash(e, n) - 0.5) * step * 0.5;
+        const jn = n + (spotHash(n, e + 4) - 0.5) * step * 0.5;
+        const g = fromEN(je, jn);
+        if (!pip(g.lon, g.lat, ring)) continue;
+        if (holes) {
+          let skip = false;
+          for (let h = 0; h < holes.length; h++) {
+            if (pip(g.lon, g.lat, holes[h])) { skip = true; break; }
+          }
+          if (skip) continue;
+        }
+        const s = screenGround(g.lon, g.lat);
+        if (s.x < -8 || s.y < -12 || s.x > bufW + 8 || s.y > bufH + 8) continue;
+        drawAt(Math.round(s.x), Math.round(s.y), spotHash(je, jn));
+        left--;
+      }
+    }
+  }
+
+  function drawTree(x, y, wood) {
+    ctx.fillStyle = "rgba(30,40,24,0.35)";
+    ctx.fillRect(x - 1, y, 3, 1);
+    ctx.fillStyle = wood ? "#4a3424" : "#6a4328";
+    ctx.fillRect(x, y - 3, 1, 3);
+    ctx.fillStyle = wood ? "#1f5530" : "#3c7a38";
+    ctx.fillRect(x - 2, y - 7, 5, 4);
+    ctx.fillStyle = wood ? "#3d8a46" : "#8ec85a";
+    ctx.fillRect(x - 1, y - 8, 3, 2);
+  }
+
   function materials(b, pal) {
     let mid = !night && b.color ? b.color : (b.height >= 42 ? pal.glass : b.height >= 18 ? pal.stone : pal.brick);
     if (!night && !b.color) mid = shade(mid, 1 + ((Math.abs(b.id) % 5) - 2) * 0.04);
+    if (!night) mid = warmHex(mid);
     return {
       mid: mid,
-      side: shade(mid, night ? 0.68 : 0.74),
-      roof: shade(mid, night ? 0.58 : 1.14)
+      side: shade(mid, night ? 0.68 : 0.66),
+      roof: shade(mid, night ? 0.58 : 1.08)
     };
   }
 
-  function drawWindows(a, c, a2, c2, id) {
+  function wallPoint(a, c, a2, c2, u, v) {
+    return {
+      x: (1 - u) * (1 - v) * a2.x + u * (1 - v) * c2.x + (1 - u) * v * a.x + u * v * c.x,
+      y: (1 - u) * (1 - v) * a2.y + u * (1 - v) * c2.y + (1 - u) * v * a.y + u * v * c.y
+    };
+  }
+
+  function drawFacade(a, c, a2, c2, b, sideDark) {
     const len = Math.hypot(c.x - a.x, c.y - a.y);
     const wall = Math.abs(a.y - a2.y);
-    if (len < 10 || wall < 14) return;
-    const cols = Math.max(1, Math.floor(len / 5));
-    const rows = Math.max(1, Math.floor(wall / 5));
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const n = (Math.abs(id) + col * 3 + row * 7) % 5;
-        if (n === 0) continue;
-        const u = (col + 0.5) / cols;
-        const v = (row + 0.55) / (rows + 0.3);
-        const x = (1 - u) * (1 - v) * a2.x + u * (1 - v) * c2.x + (1 - u) * v * a.x + u * v * c.x;
-        const y = (1 - u) * (1 - v) * a2.y + u * (1 - v) * c2.y + (1 - u) * v * a.y + u * v * c.y;
-        ctx.fillStyle = n === 1 ? NIGHT.windowHot : NIGHT.window;
-        ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+    if (len < 8 || wall < 10 || scale < 0.5) return;
+    const kind = b.height >= 42 ? "glass" : b.height >= 18 ? "stone" : "brick";
+    const metresW = len / pxPerMetre();
+    const metresH = Math.max(3, b.height - (b.minH || 0));
+    const seed = Math.abs(b.id) % 7;
+    if (kind === "brick" && !night) {
+      const courses = Math.max(1, Math.floor(metresH / 1.2));
+      ctx.strokeStyle = sideDark ? "rgba(48,28,20,0.45)" : "rgba(120,64,40,0.35)";
+      ctx.lineWidth = 1;
+      const rows = Math.min(courses, 14);
+      for (let row = 1; row < rows; row++) {
+        const p0 = wallPoint(a, c, a2, c2, 0.05, row / rows);
+        const p1 = wallPoint(a, c, a2, c2, 0.95, row / rows);
+        ctx.beginPath();
+        ctx.moveTo(Math.round(p0.x) + 0.5, Math.round(p0.y) + 0.5);
+        ctx.lineTo(Math.round(p1.x) + 0.5, Math.round(p1.y) + 0.5);
+        ctx.stroke();
       }
     }
+    let colM = kind === "glass" ? 2.4 : kind === "stone" ? 3.2 : 4.2;
+    let rowM = kind === "glass" ? 2.6 : kind === "stone" ? 3.2 : 3.6;
+    let cols = Math.max(1, Math.min(Math.floor(metresW / colM), Math.floor(len / 4)));
+    let rows = Math.max(1, Math.min(Math.floor(metresH / rowM), Math.floor(wall / 4)));
+    if (cols * rows > 360) {
+      const cut = Math.sqrt(360 / (cols * rows));
+      cols = Math.max(1, Math.floor(cols * cut));
+      rows = Math.max(1, Math.floor(rows * cut));
+    }
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const n = (seed + col * 3 + row * 5) % (kind === "glass" ? 3 : 5);
+        if (kind !== "glass" && n === 0) continue;
+        if (night && n % 2 === 0) continue;
+        const p = wallPoint(a, c, a2, c2, (col + 0.5) / cols, (row + 0.62) / (rows + 0.35));
+        const ww = Math.max(1, Math.min(3, Math.round(len / cols * 0.42)));
+        const hh = Math.max(1, Math.min(4, Math.round(wall / rows * 0.5)));
+        if (night) ctx.fillStyle = n % 4 === 1 ? NIGHT.windowHot : NIGHT.window;
+        else if (kind === "glass") ctx.fillStyle = n % 2 ? (sideDark ? "#6a7e8c" : "#e6ddd0") : (sideDark ? "#4a6270" : "#b7a898");
+        else if (kind === "stone") ctx.fillStyle = sideDark ? "#3c4450" : "#4e6270";
+        else ctx.fillStyle = sideDark ? "#3a241c" : "#5a3428";
+        ctx.fillRect(Math.round(p.x) - (ww >> 1), Math.round(p.y) - hh + 1, ww, hh);
+      }
+    }
+  }
+
+  function sunStep(metres) {
+    const a = screenEN(player.e, player.n);
+    const b = screenEN(player.e + 0.78 * metres, player.n - 0.62 * metres);
+    return { x: b.x - a.x, y: b.y - a.y };
+  }
+
+  function drawCastShadow(b) {
+    if (night || scale < 0.5) return;
+    const rise = Math.max(0, b.height - (b.minH || 0));
+    if (rise < 3) return;
+    const len = Math.max(16, Math.min(86, rise * 1.1));
+    const de = 0.78 * len;
+    const dn = -0.62 * len;
+    ctx.beginPath();
+    let drew = false;
+    for (let r = 0; r < b.rings.length; r++) {
+      if (b.rings[r].hole) continue;
+      const pts = b.rings[r].pts;
+      let count = pts.length;
+      if (count > 1 && pts[0][0] === pts[count - 1][0] && pts[0][1] === pts[count - 1][1]) count--;
+      if (count < 3) continue;
+      const far0 = toEN(pts[0][0], pts[0][1]);
+      const tip = screenEN(far0.e + de, far0.n + dn);
+      ctx.moveTo(tip.x, tip.y);
+      for (let i = 1; i < count; i++) {
+        const en = toEN(pts[i][0], pts[i][1]);
+        const p = screenEN(en.e + de, en.n + dn);
+        ctx.lineTo(p.x, p.y);
+      }
+      ctx.closePath();
+      for (let i = 0; i < count; i++) {
+        const j = (i + 1) % count;
+        const a = screenGround(pts[i][0], pts[i][1]);
+        const c = screenGround(pts[j][0], pts[j][1]);
+        const ae = toEN(pts[i][0], pts[i][1]);
+        const ce = toEN(pts[j][0], pts[j][1]);
+        const a2 = screenEN(ae.e + de, ae.n + dn);
+        const c2 = screenEN(ce.e + de, ce.n + dn);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+        ctx.lineTo(c2.x, c2.y);
+        ctx.lineTo(a2.x, a2.y);
+        ctx.closePath();
+      }
+      drew = true;
+    }
+    if (!drew) return;
+    const fade = ghostAlpha.get(b) || 0;
+    ctx.fillStyle = "rgba(132, 74, 58, 0.34)";
+    ctx.globalAlpha = 1 - fade * 0.85;
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   function drawBuilding(b, pal) {
@@ -1096,7 +1440,9 @@
     }
     if (maxX < 0 || minX > bufW || maxY < 0 || minY > bufH) return;
 
+    const fade = ghostAlpha.get(b) || 0;
     const mat = materials(b, pal);
+    ctx.globalAlpha = 1 - fade * 0.9;
     for (let r = 0; r < base.length; r++) {
       if (b.rings[r].hole) continue;
       const g = base[r];
@@ -1121,9 +1467,10 @@
         ctx.closePath();
         ctx.fillStyle = dy > 0 ? mat.side : mat.mid;
         ctx.fill();
-        if (night) drawWindows(a, c, a2, c2, b.id + r);
+        drawFacade(a, c, a2, c2, b, dy > 0);
       }
     }
+    ctx.globalAlpha = 1 - fade * 0.65;
     ctx.beginPath();
     for (let r = 0; r < roof.length; r++) {
       const ring = roof[r];
@@ -1134,6 +1481,25 @@
     }
     ctx.fillStyle = mat.roof;
     ctx.fill("evenodd");
+    if (fade <= 0.02 && scale >= 0.55) {
+      ctx.strokeStyle = shade(mat.roof, night ? 0.72 : 0.8);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      const outer = b.rings[0] && b.rings[0].pts;
+      const holes = [];
+      for (let r = 1; r < b.rings.length; r++) holes.push(b.rings[r].pts);
+      sprinkle(outer, holes, 5, 28, function (x, y) {
+        ctx.fillStyle = shade(mat.roof, 0.86);
+        ctx.fillRect(x, y - roofLift, 2, 1);
+      });
+    }
+    if (fade > 0.02) {
+      ctx.globalAlpha = Math.min(1, 0.25 + fade * 0.55);
+      ctx.strokeStyle = night ? "#efe6d4" : "#2a261f";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   /* KR CITY, played on the London ground. Metres east/north of the map origin. */
@@ -1161,9 +1527,7 @@
     return { lon: ORIGIN.lon + e / M_PER_LON, lat: ORIGIN.lat + n / M_PER_LAT };
   }
   function enToMap(e, n) {
-    const p = (e + n) * SIN45;
-    const q = (e - n) * SIN45;
-    return { x: (p + q) * K, y: ((q - p) * K) / 2 };
+    return projectMetres(e, n);
   }
   function screenEN(e, n) {
     const m = enToMap(e, n);
@@ -1173,7 +1537,7 @@
     };
   }
 
-  const originEN = toEN(START.lat, START.lon);
+  const originEN = toEN(START.lon, START.lat);
   const player = {
     e: originEN.e, n: originEN.n, angle: Math.PI / 2, speed: 0, hp: 100, mode: "foot", coat: "#d24a3a"
   };
@@ -1192,6 +1556,7 @@
   let cinema = null;
   let glance = null;
   const look = { x: 0, y: 0 };
+  const ghostAlpha = new Map();
   let lookHold = false;
   let loopOn = false;
   const held = new Set();
@@ -1210,6 +1575,7 @@
     move: { x: 0, y: 0, on: false },
     aim: { x: 0, y: 0, on: false }
   };
+  let steerWheel = 0;
   const remotes = new Map();
   const mp = { peer: null, conns: [], role: "", self: "" };
   let sfx = null;
@@ -1343,17 +1709,46 @@
     return best;
   }
 
-  function occupy(e, n, allowWater) {
+  function occupy(e, n, allowWater, driving) {
     const g = fromEN(e, n);
     if (!inside(g.lon, g.lat)) return false;
     const wet = inWater(g.lon, g.lat);
     const boxed = inBuilding(g.lon, g.lat);
     if (!wet && !boxed) return true;
-    // Building footprints often cover the real pavement. Stay free on the street.
-    const near = nearestSeg(e, n, 12, false);
-    if (boxed && !(near && near.dist < 8)) return false;
-    if (!allowWater && wet && !near) return false;
+    if (boxed) {
+      const road = nearestSeg(e, n, driving ? 20 : 12, !!driving);
+      const keep = driving ? 2.8 : 8;
+      if (!(road && road.dist < keep)) return false;
+    }
+    if (!allowWater && wet) {
+      const road = nearestSeg(e, n, 12, false);
+      if (!road) return false;
+    }
     return true;
+  }
+
+  function carClear(e, n, angle) {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const body = [[0, 0], [2.15, 0], [1.9, 0.85], [1.9, -0.85]];
+    for (let i = 0; i < body.length; i++) {
+      const pe = e + c * body[i][0] - s * body[i][1];
+      const pn = n + s * body[i][0] + c * body[i][1];
+      if (!occupy(pe, pn, false, true)) return false;
+    }
+    return true;
+  }
+
+  function driveSlide(e, n, ne, nn, angle) {
+    if (carClear(ne, nn, angle)) return { e: ne, n: nn };
+    if (carClear(ne, n, angle)) return { e: ne, n: n };
+    if (carClear(e, nn, angle)) return { e: e, n: nn };
+    const from = nearestSeg(e, n, 30, true);
+    const to = nearestSeg(ne, nn, 30, true);
+    if (from && to && to.dist < from.dist - 0.15 && carClear(e, n, angle) === false) {
+      if (occupy(ne, nn, false, true)) return { e: ne, n: nn };
+    }
+    return null;
   }
 
   function slide(e, n, ne, nn, allowWater) {
@@ -1544,7 +1939,18 @@
     return fwd ? s.ang : s.ang + Math.PI;
   }
 
+  function inPlayableCity(lat, lon) {
+    if (!inside(lon, lat)) return false;
+    const there = toEN(lon, lat);
+    const home = toEN(START.lon, START.lat);
+    return Math.hypot(there.e - home.e, there.n - home.n) < 12000;
+  }
+
   function placePlayer(lat, lon) {
+    if (!inPlayableCity(lat, lon)) {
+      lat = START.lat;
+      lon = START.lon;
+    }
     const en = toEN(lon, lat);
     player.e = en.e;
     player.n = en.n;
@@ -1749,12 +2155,13 @@
     if (now < hurtLock) return;
     hurtLock = now + 420;
     player.hp = Math.max(0, player.hp - dmg);
-    const north = Math.sin(fromAng);
-    const east = Math.cos(fromAng);
-    if (north > 0.35) hurtAmt.n = 1;
-    if (north < -0.35) hurtAmt.s = 1;
-    if (east > 0.35) hurtAmt.e = 1;
-    if (east < -0.35) hurtAmt.w = 1;
+    const rel = fromAng - camYaw;
+    const ahead = Math.cos(rel);
+    const side = Math.sin(rel);
+    if (ahead > 0.35) hurtAmt.n = 1;
+    if (ahead < -0.35) hurtAmt.s = 1;
+    if (side < -0.35) hurtAmt.e = 1;
+    if (side > 0.35) hurtAmt.w = 1;
     tone(140, 0.12, "sawtooth", 0.06);
     if (player.hp <= 0) waste();
   }
@@ -1765,6 +2172,7 @@
     player.mode = "foot";
     player.speed = 0;
     stars = 0;
+    aimStickLabel();
     ride = null;
     cars.length = 0;
     officers.length = 0;
@@ -1912,11 +2320,48 @@
     } else if (siren) siren.g.gain.value = 0;
   }
 
-  function aimAngle() {
-    if (stick.aim.on && Math.hypot(stick.aim.x, stick.aim.y) > 0.45) {
-      return Math.atan2(-stick.aim.y, stick.aim.x);
+  function footStick() {
+    if (!stick.aim.on || player.mode === "drive") return null;
+    const mag = Math.hypot(stick.aim.x, stick.aim.y);
+    const stickAng = Math.atan2(-stick.aim.x, -stick.aim.y);
+    const maxA = 0.23 * (Math.PI / 2);
+    const absAng = Math.abs(stickAng);
+    const vertical = mag > 0.36 && (absAng <= maxA || Math.PI - absAng <= maxA);
+    let aim = null;
+    if (vertical) {
+      let clamped = stickAng;
+      if (absAng <= maxA) clamped = Math.max(-maxA, Math.min(maxA, stickAng));
+      else if (stickAng >= 0) clamped = Math.max(Math.PI - maxA, Math.min(Math.PI, stickAng));
+      else clamped = Math.min(-(Math.PI - maxA), Math.max(-Math.PI, stickAng));
+      aim = player.angle + clamped;
     }
+    let turn = 0;
+    if (!vertical) {
+      const abs = Math.abs(stick.aim.x);
+      if (abs > 0.34) {
+        const t = Math.min(1, (abs - 0.34) / 0.66);
+        turn = (stick.aim.x < 0 ? 1 : -1) * Math.pow(t, 1.75);
+      }
+    }
+    return { aim: aim, turn: turn };
+  }
+
+  function aimStickLabel() {
+    const el = document.querySelector("#stick-aim span");
+    if (!el) return;
     const driving = player.mode === "drive";
+    el.textContent = driving ? "Aim" : "Turn";
+    document.getElementById("stick-aim").setAttribute("aria-label", driving ? "Aim" : "Turn");
+  }
+
+  function aimAngle() {
+    const driving = player.mode === "drive";
+    if (!driving) {
+      const foot = footStick();
+      if (foot) return foot.aim;
+    } else if (stick.aim.on && Math.hypot(stick.aim.x, stick.aim.y) > 0.36) {
+      return player.angle + Math.atan2(-stick.aim.x, -stick.aim.y);
+    }
     const up = held.has("ArrowUp");
     const down = held.has("ArrowDown");
     const left = driving ? held.has("ArrowLeft") : (up || down) && held.has("ArrowLeft");
@@ -2042,6 +2487,8 @@
       ride = null;
       player.mode = "foot";
       player.speed = 0;
+      steerWheel = 0;
+      aimStickLabel();
       hurt(28, player.angle);
     }
   }
@@ -2217,6 +2664,7 @@
     if (car.police) addStars(1);
     if (radio.index < 0) startTrack(Math.floor(Math.random() * TRACKS.length));
     else showRadio(TRACKS[radio.index][1]);
+    aimStickLabel();
   }
 
   function dropCar() {
@@ -2239,14 +2687,28 @@
     if (occupy(side.e, side.n, false)) { player.e = side.e; player.n = side.n; }
     player.mode = "foot";
     player.speed = 0;
+    steerWheel = 0;
     ride = null;
+    aimStickLabel();
   }
 
   function drive(dt) {
     let turn = 0;
     if (held.has("KeyA")) turn += 1;
     if (held.has("KeyD")) turn -= 1;
-    if (stick.move.on) turn -= stick.move.x;
+    let stickTurn = 0;
+    if (stick.move.on) {
+      const mag = Math.abs(stick.move.x);
+      if (mag > 0.18) {
+        const pushed = Math.min(1, (mag - 0.18) / 0.82);
+        stickTurn = stick.move.x > 0 ? -pushed : pushed;
+      }
+    }
+    const pace = Math.min(1, Math.abs(player.speed) / 14);
+    const build = 0.32 + pace * 0.22;
+    const tau = stickTurn === 0 ? 0.14 : build;
+    steerWheel += (stickTurn - steerWheel) * (1 - Math.exp(-dt / tau));
+    turn += steerWheel;
     if (turn > 1.4) turn = 1.4;
     if (turn < -1.4) turn = -1.4;
     const rate = 1.8 * (0.35 + Math.min(1, Math.abs(player.speed) / 10));
@@ -2263,7 +2725,12 @@
     if (player.speed < -8) player.speed = -8;
     const ne = player.e + Math.cos(player.angle) * player.speed * dt;
     const nn = player.n + Math.sin(player.angle) * player.speed * dt;
-    const moved = slide(player.e, player.n, ne, nn, false);
+    let moved = null;
+    const step = Math.hypot(ne - player.e, nn - player.n);
+    if (step > 1.2) {
+      const mid = driveSlide(player.e, player.n, (player.e + ne) / 2, (player.n + nn) / 2, player.angle);
+      moved = mid ? driveSlide(mid.e, mid.n, ne, nn, player.angle) || mid : null;
+    } else moved = driveSlide(player.e, player.n, ne, nn, player.angle);
     if (moved) {
       player.e = moved.e;
       player.n = moved.n;
@@ -2290,15 +2757,26 @@
   }
 
   function walk(dt) {
-    let mx = (held.has("KeyD") ? 1 : 0) - (held.has("KeyA") ? 1 : 0);
-    let my = (held.has("KeyW") ? 1 : 0) - (held.has("KeyS") ? 1 : 0);
-    if (stick.move.on) { mx += stick.move.x; my += -stick.move.y; }
-    const mag = Math.hypot(mx, my);
+    const foot = footStick();
+    if (!(glance && !glance.back)) {
+      if (!held.has("ArrowUp") && !held.has("ArrowDown")) {
+        if (held.has("ArrowLeft")) player.angle += 2.4 * dt;
+        if (held.has("ArrowRight")) player.angle -= 2.4 * dt;
+      }
+      if (foot) player.angle += foot.turn * 1.68 * dt;
+    }
+    let right = (held.has("KeyD") ? 1 : 0) - (held.has("KeyA") ? 1 : 0);
+    let forward = (held.has("KeyW") ? 1 : 0) - (held.has("KeyS") ? 1 : 0);
+    if (stick.move.on) { right += stick.move.x; forward += -stick.move.y; }
+    const mag = Math.hypot(right, forward);
     if (mag > 0.08) {
-      mx /= mag;
-      my /= mag;
-      player.angle = Math.atan2(my, mx);
-      let spd = held.has("ShiftLeft") || held.has("ShiftRight") ? 6.2 : 4.3;
+      right /= mag;
+      forward /= mag;
+      const fx = Math.cos(player.angle);
+      const fy = Math.sin(player.angle);
+      const mx = fx * forward + Math.sin(player.angle) * right;
+      const my = fy * forward - Math.cos(player.angle) * right;
+      let spd = held.has("ShiftLeft") || held.has("ShiftRight") ? 8.2 : 5.3;
       const g = playerGeo();
       if (inWater(g.lon, g.lat) && !nearestSeg(player.e, player.n, 12, false)) spd = 1.5;
       const moved = slide(player.e, player.n, player.e + mx * spd * dt, player.n + my * spd * dt, true);
@@ -2316,10 +2794,6 @@
         }
       }
     } else player.speed = 0;
-    if (!held.has("ArrowUp") && !held.has("ArrowDown")) {
-      if (held.has("ArrowLeft")) player.angle += 2.2 * dt;
-      if (held.has("ArrowRight")) player.angle -= 2.2 * dt;
-    }
   }
 
   function updatePlayer(dt) {
@@ -2408,7 +2882,98 @@
     if (statusEl.textContent !== text) statusEl.textContent = text;
   }
 
+  function spritePoint(e, n) {
+    const s = screenEN(e, n);
+    const h = Math.max(3, Math.round(1.7 * pxPerMetre() * 2.2));
+    return { x: s.x, y: s.y - Math.round(h * 0.55), gy: s.y };
+  }
+
+  function buildingScreenBox(b) {
+    const lift = liftPx(b.height);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, groundYMax = -Infinity;
+    const corners = [
+      [b.minLon, b.minLat], [b.maxLon, b.minLat],
+      [b.minLon, b.maxLat], [b.maxLon, b.maxLat]
+    ];
+    for (let i = 0; i < 4; i++) {
+      const gnd = screenGround(corners[i][0], corners[i][1]);
+      minX = Math.min(minX, gnd.x);
+      maxX = Math.max(maxX, gnd.x);
+      minY = Math.min(minY, gnd.y - lift);
+      maxY = Math.max(maxY, gnd.y);
+      groundYMax = Math.max(groundYMax, gnd.y);
+    }
+    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY, groundYMax: groundYMax };
+  }
+
+  function covers(box, pt) {
+    return pt.x >= box.minX - 6 && pt.x <= box.maxX + 6 &&
+      pt.y >= box.minY - 4 && pt.y <= box.maxY + 4 &&
+      box.groundYMax > pt.gy - 2;
+  }
+
+  function updateGhost(dt) {
+    const subjects = [spritePoint(player.e, player.n)];
+    remotes.forEach(function (r) {
+      if (performance.now() - r.seen < 4000) subjects.push(spritePoint(r.e, r.n));
+    });
+    const want = new Set();
+    const g = playerGeo();
+    cache.forEach(function (item) {
+      if (!item || item.error || !item.buildings) return;
+      const list = item.buildings;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        if (b.maxLon < g.lon - 0.0022 || b.minLon > g.lon + 0.0022 || b.maxLat < g.lat - 0.0016 || b.minLat > g.lat + 0.0016) continue;
+        const box = buildingScreenBox(b);
+        for (let s = 0; s < subjects.length; s++) {
+          if (covers(box, subjects[s])) { want.add(b); break; }
+        }
+      }
+    });
+    const step = 1 - Math.exp(-8 * dt);
+    want.forEach(function (b) {
+      const a = ghostAlpha.get(b) || 0;
+      ghostAlpha.set(b, a + (1 - a) * step);
+    });
+    ghostAlpha.forEach(function (a, b) {
+      if (want.has(b)) return;
+      const next = a * (1 - step);
+      if (next < 0.02) ghostAlpha.delete(b);
+      else ghostAlpha.set(b, next);
+    });
+  }
+
+  function depthEN(e, n) {
+    const m = enToMap(e, n);
+    return (m.y - cam.y) * scale / PIXEL + bufH / 2;
+  }
+
+  function sortY(b) {
+    const m = toMap((b.minLon + b.maxLon) / 2, (b.minLat + b.maxLat) / 2, 0);
+    return (m.y - cam.y) * scale / PIXEL + bufH / 2;
+  }
+
+  function wrapAngle(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+
+  function updateCameraYaw(dt) {
+    if (glance && !glance.back) return;
+    if (player.mode === "drive") {
+      let diff = wrapAngle(player.angle - camYaw);
+      camYaw = wrapAngle(camYaw + diff * (1 - Math.exp(-4.5 * dt)));
+      diff = wrapAngle(player.angle - camYaw);
+      const maxLag = 0.5;
+      if (diff > maxLag) camYaw = wrapAngle(player.angle - maxLag);
+      else if (diff < -maxLag) camYaw = wrapAngle(player.angle + maxLag);
+    } else camYaw = player.angle;
+  }
+
   function followCamera(dt) {
+    updateCameraYaw(dt);
     if (glance && performance.now() > glance.until) {
       glance.back = true;
       if (!pointers.size) lookHold = false;
@@ -2429,6 +2994,7 @@
     cam.x += (tx - cam.x) * k;
     cam.y += (ty - cam.y) * k;
     clampCam();
+    updateGhost(dt);
   }
 
   function syncLook() {
@@ -2445,32 +3011,32 @@
   }
 
   function addActorQueue(queue) {
-    function push(lat, actor) { queue.push({ lat: lat, actor: actor }); }
+    function push(y, actor) { queue.push({ y: y, actor: actor }); }
     for (let i = 0; i < peds.length; i++) {
       if (!onScreen(peds[i].e, peds[i].n, 30)) continue;
-      push(fromEN(peds[i].e, peds[i].n).lat, { kind: "ped", ped: peds[i] });
+      push(depthEN(peds[i].e, peds[i].n), { kind: "ped", ped: peds[i] });
     }
     for (let i = 0; i < officers.length; i++) {
       if (!onScreen(officers[i].e, officers[i].n, 30)) continue;
-      push(fromEN(officers[i].e, officers[i].n).lat, { kind: "ped", ped: officers[i] });
+      push(depthEN(officers[i].e, officers[i].n), { kind: "ped", ped: officers[i] });
     }
     remotes.forEach(function (remote) {
       if (performance.now() - remote.seen > 4000) { remotes.delete(remote.id); return; }
       if (!onScreen(remote.e, remote.n, 40)) return;
-      if (remote.mode === "drive") push(fromEN(remote.e, remote.n).lat, { kind: "car", car: remote });
-      else push(fromEN(remote.e, remote.n).lat, { kind: "ped", ped: remote });
+      if (remote.mode === "drive") push(depthEN(remote.e, remote.n), { kind: "car", car: remote });
+      else push(depthEN(remote.e, remote.n), { kind: "ped", ped: remote });
     });
     for (let i = 0; i < cars.length; i++) {
       if (!onScreen(cars[i].e, cars[i].n, 40)) continue;
-      push(fromEN(cars[i].e, cars[i].n).lat, { kind: "car", car: cars[i] });
+      push(depthEN(cars[i].e, cars[i].n), { kind: "car", car: cars[i] });
     }
-    if (player.mode === "drive" && ride) push(playerGeo().lat, { kind: "car", car: ride, you: true });
-    else push(playerGeo().lat, { kind: "you" });
+    if (player.mode === "drive" && ride) push(depthEN(player.e, player.n), { kind: "car", car: ride, you: true });
+    else push(depthEN(player.e, player.n), { kind: "you" });
     for (let i = 0; i < bullets.length; i++) {
-      push(fromEN(bullets[i].e, bullets[i].n).lat, { kind: "bullet", b: bullets[i] });
+      push(depthEN(bullets[i].e, bullets[i].n), { kind: "bullet", b: bullets[i] });
     }
     for (let i = 0; i < booms.length; i++) {
-      push(fromEN(booms[i].e, booms[i].n).lat, { kind: "boom", b: booms[i] });
+      push(depthEN(booms[i].e, booms[i].n), { kind: "boom", b: booms[i] });
     }
   }
 
@@ -2510,8 +3076,19 @@
       const h = Math.max(3, Math.round(1.7 * pxPerMetre() * 2.2));
       const w = Math.max(2, Math.round(h * 0.38));
       const bob = Math.round(Math.sin(ped.phase || player.speed) * (ped.speed || player.speed ? 1 : 0));
-      ctx.fillStyle = "rgba(40, 32, 24, 0.35)";
-      ctx.fillRect(s.x - w, s.y - 1, w * 2, 2);
+      if (night) {
+        ctx.fillStyle = "rgba(40, 32, 24, 0.35)";
+        ctx.fillRect(s.x - w, s.y - 1, w * 2, 2);
+      } else {
+        const sun = sunStep(5);
+        ctx.fillStyle = "rgba(120, 64, 50, 0.32)";
+        ctx.beginPath();
+        ctx.moveTo(s.x - w, s.y);
+        ctx.lineTo(s.x + w, s.y);
+        ctx.lineTo(s.x + w + sun.x, s.y + sun.y);
+        ctx.lineTo(s.x - w + sun.x, s.y + sun.y);
+        ctx.fill();
+      }
       ctx.fillStyle = ped.coat || "#d24a3a";
       ctx.fillRect(s.x - (w >> 1), s.y - h + bob, w, h - 2);
       if (actor.kind === "you") {
@@ -2531,6 +3108,23 @@
       const car = actor.car;
       const ground = carCorners(car, 0);
       const roof = carCorners(car, Math.max(1, liftPx(1.15)));
+      if (!night) {
+        const sun = sunStep(8);
+        ctx.fillStyle = "rgba(120, 64, 50, 0.30)";
+        ctx.beginPath();
+        ctx.moveTo(ground[0].x + sun.x, ground[0].y + sun.y);
+        for (let i = 1; i < ground.length; i++) ctx.lineTo(ground[i].x + sun.x, ground[i].y + sun.y);
+        ctx.closePath();
+        for (let i = 0; i < ground.length; i++) {
+          const j = (i + 1) % ground.length;
+          ctx.moveTo(ground[i].x, ground[i].y);
+          ctx.lineTo(ground[j].x, ground[j].y);
+          ctx.lineTo(ground[j].x + sun.x, ground[j].y + sun.y);
+          ctx.lineTo(ground[i].x + sun.x, ground[i].y + sun.y);
+          ctx.closePath();
+        }
+        ctx.fill();
+      }
       drawQuad(ground, shade(car.color || "#888", 0.72));
       drawQuad(roof, car.color || "#888");
       if (car.police) {
@@ -2566,7 +3160,11 @@
     const cx = w / 2;
     const cy = h / 2;
     function xy(e, n) {
-      return { x: cx + (e - player.e) * k, y: cy - (n - player.n) * k };
+      const de = e - player.e;
+      const dn = n - player.n;
+      const s = Math.sin(camYaw);
+      const c = Math.cos(camYaw);
+      return { x: cx + (de * s - dn * c) * k, y: cy - (de * c + dn * s) * k };
     }
     miniCtx.strokeStyle = night ? "#8a93a3" : "#8f8272";
     miniCtx.lineWidth = 1;
@@ -2657,47 +3255,506 @@
     document.head.appendChild(s);
   }
 
-  function hostRoom() {
+  // Self-contained ISO/IEC 18004 Byte-Mode QR Encoder (ECC Level M, Versions 1–10).
+  const QR_VERSIONS_M = [
+    null,
+    [1, 10, 1, 16, 0, 0, []],
+    [2, 16, 1, 28, 0, 0, [6, 18]],
+    [3, 26, 1, 44, 0, 0, [6, 22]],
+    [4, 18, 2, 32, 0, 0, [6, 26]],
+    [5, 24, 2, 43, 0, 0, [6, 30]],
+    [6, 16, 4, 27, 0, 0, [6, 34]],
+    [7, 18, 4, 31, 0, 0, [6, 22, 38]],
+    [8, 22, 2, 38, 2, 39, [6, 24, 42]],
+    [9, 22, 3, 36, 2, 37, [6, 26, 46]],
+    [10, 26, 4, 43, 1, 44, [6, 28, 50]]
+  ];
+
+  const QR_GF_EXP = new Uint8Array(512);
+  const QR_GF_LOG = new Uint8Array(256);
+  (() => {
+    let x = 1;
+    for (let i = 0; i < 255; i++) {
+      QR_GF_EXP[i] = x;
+      QR_GF_LOG[x] = i;
+      x <<= 1;
+      if (x & 0x100) x ^= 0x11d;
+    }
+    for (let i = 255; i < 512; i++) QR_GF_EXP[i] = QR_GF_EXP[i - 255];
+  })();
+
+  function qrGfMul(a, b) {
+    if (a === 0 || b === 0) return 0;
+    return QR_GF_EXP[QR_GF_LOG[a] + QR_GF_LOG[b]];
+  }
+
+  function qrRsRemainder(data, ecCount) {
+    let gen = [1];
+    for (let i = 0; i < ecCount; i++) {
+      const next = new Array(gen.length + 1).fill(0);
+      const factor = QR_GF_EXP[i];
+      for (let j = 0; j < gen.length; j++) {
+        next[j] ^= gen[j];
+        next[j + 1] ^= qrGfMul(gen[j], factor);
+      }
+      gen = next;
+    }
+    const rem = new Uint8Array(ecCount);
+    for (let i = 0; i < data.length; i++) {
+      const coef = data[i] ^ rem[0];
+      for (let j = 0; j < ecCount - 1; j++) rem[j] = rem[j + 1];
+      rem[ecCount - 1] = 0;
+      if (coef !== 0) {
+        for (let j = 0; j < ecCount; j++) {
+          rem[j] ^= qrGfMul(gen[j + 1], coef);
+        }
+      }
+    }
+    return rem;
+  }
+
+  function generateQrMatrix(text) {
+    const bytes = typeof TextEncoder !== 'undefined'
+      ? Array.from(new TextEncoder().encode(text))
+      : Array.from(unescape(encodeURIComponent(text)), ch => ch.charCodeAt(0));
+
+    let spec = null;
+    for (let v = 1; v < QR_VERSIONS_M.length; v++) {
+      const s = QR_VERSIONS_M[v];
+      const totalDataBytes = s[2] * s[3] + s[4] * s[5];
+      const headerBits = 4 + (v >= 10 ? 16 : 8);
+      if (bytes.length * 8 + headerBits <= totalDataBytes * 8) {
+        spec = s;
+        break;
+      }
+    }
+    if (!spec) return null;
+
+    const [ver, ecPerBlock, g1Count, g1Data, g2Count, g2Data, alignCenters] = spec;
+    const totalDataBytes = g1Count * g1Data + g2Count * g2Data;
+    const size = ver * 4 + 17;
+
+    // 1. Build byte-mode data codewords
+    const bits = [];
+    const pushBits = (val, len) => {
+      for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
+    };
+    pushBits(0b0100, 4);
+    pushBits(bytes.length, ver >= 10 ? 16 : 8);
+    for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
+    const maxBits = totalDataBytes * 8;
+    for (let i = 0; i < 4 && bits.length < maxBits; i++) bits.push(0);
+    while (bits.length % 8 !== 0) bits.push(0);
+    const codewords = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let b = 0;
+      for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
+      codewords.push(b);
+    }
+    let padToggle = 0;
+    while (codewords.length < totalDataBytes) {
+      codewords.push(padToggle ? 0x11 : 0xec);
+      padToggle ^= 1;
+    }
+
+    // 2. Split into RS blocks & interleave data + EC codewords
+    const dataBlocks = [];
+    const ecBlocks = [];
+    let offset = 0;
+    for (let i = 0; i < g1Count; i++) {
+      const blk = codewords.slice(offset, offset + g1Data);
+      offset += g1Data;
+      dataBlocks.push(blk);
+      ecBlocks.push(qrRsRemainder(blk, ecPerBlock));
+    }
+    for (let i = 0; i < g2Count; i++) {
+      const blk = codewords.slice(offset, offset + g2Data);
+      offset += g2Data;
+      dataBlocks.push(blk);
+      ecBlocks.push(qrRsRemainder(blk, ecPerBlock));
+    }
+
+    const finalBytes = [];
+    const maxDataLen = Math.max(g1Data, g2Data);
+    for (let i = 0; i < maxDataLen; i++) {
+      for (let b = 0; b < dataBlocks.length; b++) {
+        if (i < dataBlocks[b].length) finalBytes.push(dataBlocks[b][i]);
+      }
+    }
+    for (let i = 0; i < ecPerBlock; i++) {
+      for (let b = 0; b < ecBlocks.length; b++) {
+        finalBytes.push(ecBlocks[b][i]);
+      }
+    }
+
+    // 3. Place function patterns
+    const modules = Array.from({ length: size }, () => new Uint8Array(size));
+    const isFunc = Array.from({ length: size }, () => new Uint8Array(size));
+    const setFunc = (r, c, dark) => {
+      if (r < 0 || c < 0 || r >= size || c >= size) return;
+      modules[r][c] = dark ? 1 : 0;
+      isFunc[r][c] = 1;
+    };
+
+    const drawFinder = (r0, c0) => {
+      for (let dr = -1; dr <= 7; dr++) {
+        for (let dc = -1; dc <= 7; dc++) {
+          const r = r0 + dr;
+          const c = c0 + dc;
+          if (r < 0 || c < 0 || r >= size || c >= size) continue;
+          const inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+          const dark = inOuter && (
+            dr === 0 || dr === 6 || dc === 0 || dc === 6 ||
+            (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4)
+          );
+          setFunc(r, c, dark);
+        }
+      }
+    };
+    drawFinder(0, 0);
+    drawFinder(0, size - 7);
+    drawFinder(size - 7, 0);
+
+    for (let i = 8; i < size - 8; i++) {
+      setFunc(6, i, i % 2 === 0);
+      setFunc(i, 6, i % 2 === 0);
+    }
+
+    for (let i = 0; i < alignCenters.length; i++) {
+      for (let j = 0; j < alignCenters.length; j++) {
+        const ar = alignCenters[i];
+        const ac = alignCenters[j];
+        if ((ar <= 8 && ac <= 8) || (ar <= 8 && ac >= size - 9) || (ar >= size - 9 && ac <= 8)) {
+          continue;
+        }
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const dist = Math.max(Math.abs(dr), Math.abs(dc));
+            setFunc(ar + dr, ac + dc, dist !== 1);
+          }
+        }
+      }
+    }
+
+    // Reserve format info strips & dark module
+    for (let i = 0; i < 9; i++) {
+      if (i !== 6) {
+        setFunc(8, i, false);
+        setFunc(i, 8, false);
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      setFunc(8, size - 1 - i, false);
+      if (i < 7) setFunc(size - 1 - i, 8, false);
+    }
+    setFunc(size - 8, 8, true);
+
+    // Version info blocks (versions >= 7)
+    if (ver >= 7) {
+      let rem = ver;
+      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+      const vBits = (ver << 12) | rem;
+      for (let i = 0; i < 18; i++) {
+        const bit = (vBits >>> i) & 1;
+        const a = size - 11 + (i % 3);
+        const b = Math.floor(i / 3);
+        setFunc(b, a, bit);
+        setFunc(a, b, bit);
+      }
+    }
+
+    // 4. Zigzag data placement
+    let bitIdx = 0;
+    const totalBits = finalBytes.length * 8;
+    let upward = true;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let step = 0; step < size; step++) {
+        const r = upward ? (size - 1 - step) : step;
+        for (let dx = 0; dx < 2; dx++) {
+          const c = right - dx;
+          if (isFunc[r][c]) continue;
+          let dark = 0;
+          if (bitIdx < totalBits) {
+            dark = (finalBytes[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1;
+            bitIdx++;
+          }
+          modules[r][c] = dark;
+        }
+      }
+      upward = !upward;
+    }
+
+    // 5. Evaluate all 8 ISO masks & pick lowest penalty
+    const applyFormat = (grid, mask) => {
+      const data = (0 << 3) | mask; // ECC M = 00
+      let rem = data;
+      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      const fBits = ((data << 10) | rem) ^ 0x5412;
+      const b = i => (fBits >>> i) & 1;
+      // Copy 1 around top-left
+      grid[8][0] = b(14); grid[8][1] = b(13); grid[8][2] = b(12);
+      grid[8][3] = b(11); grid[8][4] = b(10); grid[8][5] = b(9);
+      grid[8][7] = b(8);  grid[8][8] = b(7);  grid[7][8] = b(6);
+      grid[5][8] = b(5);  grid[4][8] = b(4);  grid[3][8] = b(3);
+      grid[2][8] = b(2);  grid[1][8] = b(1);  grid[0][8] = b(0);
+      // Copy 2 bottom-left & top-right
+      grid[size - 1][8] = b(14); grid[size - 2][8] = b(13); grid[size - 3][8] = b(12);
+      grid[size - 4][8] = b(11); grid[size - 5][8] = b(10); grid[size - 6][8] = b(9);
+      grid[size - 7][8] = b(8);
+      grid[8][size - 8] = b(7); grid[8][size - 7] = b(6); grid[8][size - 6] = b(5);
+      grid[8][size - 5] = b(4); grid[8][size - 4] = b(3); grid[8][size - 3] = b(2);
+      grid[8][size - 2] = b(1); grid[8][size - 1] = b(0);
+    };
+
+    const maskCond = (mask, r, c) => {
+      switch (mask) {
+        case 0: return (r + c) % 2 === 0;
+        case 1: return r % 2 === 0;
+        case 2: return c % 3 === 0;
+        case 3: return (r + c) % 3 === 0;
+        case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+        case 5: return ((r * c) % 2 + (r * c) % 3) === 0;
+        case 6: return (((r * c) % 2 + (r * c) % 3) % 2) === 0;
+        default: return (((r + c) % 2 + (r * c) % 3) % 2) === 0;
+      }
+    };
+
+    const scoreMask = grid => {
+      let penalty = 0;
+      let darkTotal = 0;
+      // Rule 1: runs of 5+ same color
+      for (let r = 0; r < size; r++) {
+        let runColor = grid[r][0], runLen = 1;
+        for (let c = 1; c < size; c++) {
+          if (grid[r][c] === runColor) runLen++;
+          else {
+            if (runLen >= 5) penalty += 3 + (runLen - 5);
+            runColor = grid[r][c];
+            runLen = 1;
+          }
+        }
+        if (runLen >= 5) penalty += 3 + (runLen - 5);
+      }
+      for (let c = 0; c < size; c++) {
+        let runColor = grid[0][c], runLen = 1;
+        for (let r = 1; r < size; r++) {
+          if (grid[r][c] === runColor) runLen++;
+          else {
+            if (runLen >= 5) penalty += 3 + (runLen - 5);
+            runColor = grid[r][c];
+            runLen = 1;
+          }
+        }
+        if (runLen >= 5) penalty += 3 + (runLen - 5);
+      }
+      // Rule 2: 2x2 blocks + count dark
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const v = grid[r][c];
+          darkTotal += v;
+          if (r + 1 < size && c + 1 < size &&
+              v === grid[r][c + 1] && v === grid[r + 1][c] && v === grid[r + 1][c + 1]) {
+            penalty += 3;
+          }
+        }
+      }
+      // Rule 4: dark ratio deviation from 50%
+      const pct = (darkTotal * 100) / (size * size);
+      penalty += Math.floor(Math.abs(pct - 50) / 5) * 10;
+      return penalty;
+    };
+
+    let bestGrid = null;
+    let bestPenalty = Infinity;
+    for (let mask = 0; mask < 8; mask++) {
+      const grid = modules.map((row, r) => {
+        const out = new Uint8Array(size);
+        for (let c = 0; c < size; c++) {
+          out[c] = (!isFunc[r][c] && maskCond(mask, r, c)) ? (row[c] ^ 1) : row[c];
+        }
+        return out;
+      });
+      applyFormat(grid, mask);
+      const p = scoreMask(grid);
+      if (p < bestPenalty) {
+        bestPenalty = p;
+        bestGrid = grid;
+      }
+    }
+    return bestGrid;
+  }
+
+  function renderQrToCanvas(targetCanvas, text, darkColor = '#1a1612', lightColor = '#f5efe2') {
+    if (!targetCanvas || !text) return false;
+    const matrix = generateQrMatrix(text);
+    if (!matrix) return false;
+    const n = matrix.length;
+    const quiet = 4;
+    const total = n + quiet * 2;
+    const displaySize = targetCanvas.width || 132;
+    const scale = Math.max(2, Math.floor(displaySize / total));
+    const px = total * scale;
+    targetCanvas.width = px;
+    targetCanvas.height = px;
+    const qctx = targetCanvas.getContext('2d');
+    qctx.imageSmoothingEnabled = false;
+    qctx.fillStyle = lightColor;
+    qctx.fillRect(0, 0, px, px);
+    qctx.fillStyle = darkColor;
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (matrix[r][c]) {
+          qctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+        }
+      }
+    }
+    return true;
+  }
+
+  const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const ROOM_PREFIX = "krcity3-room-";
+  let inviteUrl = "";
+
+  function roomCode() {
+    let code = "";
+    for (let i = 0; i < 4; i++) code += ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)];
+    return code;
+  }
+
+  function cleanCode(raw) {
+    return String(raw || "").toUpperCase().replace(/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g, "").slice(0, 4);
+  }
+
+  function roomFromUrl() {
+    try {
+      return cleanCode(new URLSearchParams(location.search).get("room"));
+    } catch (err) {
+      return "";
+    }
+  }
+
+  function inviteFor(code) {
+    const url = new URL(location.href);
+    url.searchParams.set("room", code);
+    return url.toString();
+  }
+
+  function localPage() {
+    const host = location.hostname;
+    return location.protocol === "file:" || host === "localhost" || host === "127.0.0.1" || host === "::1";
+  }
+
+  function paintQr(canvas, link, size) {
+    canvas.width = size;
+    canvas.height = size;
+    renderQrToCanvas(canvas, link, "#1a1612", "#f4efe6");
+  }
+
+  function showHostQr(code, link) {
+    document.getElementById("mp-qr").hidden = false;
+    document.getElementById("mp-room-code").textContent = code;
+    paintQr(document.getElementById("mp-qr-canvas"), link, 132);
+    document.getElementById("mp-qr-local").hidden = !localPage();
+  }
+
+  function openQrModal() {
+    if (!inviteUrl || !mp.code) return;
+    document.getElementById("qr-modal-code").textContent = mp.code;
+    document.getElementById("qr-modal-url").textContent = inviteUrl;
+    document.getElementById("qr-modal-local").hidden = !localPage();
+    paintQr(document.getElementById("qr-modal-canvas"), inviteUrl, 220);
+    document.getElementById("qr-modal").hidden = false;
+  }
+
+  function closeQrModal() {
+    document.getElementById("qr-modal").hidden = true;
+  }
+
+  function copyInvite() {
+    if (!inviteUrl) return;
+    const done = function () { mpStatus.textContent = "Link copied."; };
+    const fail = function () { mpStatus.textContent = "Room " + mp.code; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(inviteUrl).then(done).catch(fail);
+    } else fail();
+  }
+
+  function rememberRoom(code) {
+    inviteUrl = inviteFor(code);
+    try {
+      const url = new URL(inviteUrl);
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch (err) { /* keep the page */ }
+  }
+
+  function hostRoom(attempt) {
+    if (typeof attempt !== "number") attempt = 0;
     loadPeer(function () {
       if (mp.peer) return;
-      mp.peer = new Peer();
-      mp.role = "host";
-      mp.peer.on("open", function (id) {
+      const code = roomCode();
+      const peer = new Peer(ROOM_PREFIX + code.toLowerCase());
+      mp.peer = peer;
+      mpStatus.textContent = "Opening room " + code + "…";
+      peer.on("open", function (id) {
         mp.self = id;
-        mpStatus.textContent = "Room code: " + id;
-        const field = document.getElementById("mp-code");
-        field.value = id;
+        mp.role = "host";
+        mp.code = code;
+        document.getElementById("mp-code").value = code;
+        rememberRoom(code);
+        showHostQr(code, inviteUrl);
+        mpStatus.textContent = "Hosting " + code + ". Share the code or the scan.";
       });
-      mp.peer.on("connection", function (conn) {
+      peer.on("connection", function (conn) {
         conn.on("open", function () { bindConn(conn); sendPose(); });
       });
-      mp.peer.on("error", function () {
-        mpStatus.textContent = "The room did not open.";
+      peer.on("error", function (err) {
+        if (mp.peer !== peer) return;
+        try { peer.destroy(); } catch (gone) { /* already closed */ }
         mp.peer = null;
+        if (err && err.type === "unavailable-id" && attempt < 3) {
+          hostRoom(attempt + 1);
+          return;
+        }
+        mp.role = "";
+        mpStatus.textContent = "The room did not open.";
       });
     });
   }
 
-  function joinRoom() {
-    const code = document.getElementById("mp-code").value.trim();
-    if (!code) return;
+  function joinRoom(raw) {
+    const code = cleanCode(raw || document.getElementById("mp-code").value);
+    document.getElementById("mp-code").value = code;
+    if (code.length !== 4) {
+      mpStatus.textContent = "Enter the 4-character room code.";
+      return;
+    }
     loadPeer(function () {
       if (mp.peer) return;
-      mp.peer = new Peer();
+      const peer = new Peer();
+      mp.peer = peer;
       mp.role = "guest";
-      mp.peer.on("open", function (id) {
+      mp.code = code;
+      mpStatus.textContent = "Joining " + code + "…";
+      peer.on("open", function (id) {
         mp.self = id;
-        const conn = mp.peer.connect(code);
+        const conn = peer.connect(ROOM_PREFIX + code.toLowerCase());
         conn.on("open", function () {
           bindConn(conn);
-          mpStatus.textContent = "On the street with " + code;
+          mpStatus.textContent = "On the street with " + code + ".";
           sendPose();
         });
+        conn.on("error", function () {
+          if (mp.peer !== peer) return;
+          mpStatus.textContent = "That room did not answer.";
+        });
       });
-      mp.peer.on("error", function () {
-        mpStatus.textContent = "That room did not answer.";
+      peer.on("error", function () {
+        if (mp.peer !== peer) return;
+        try { peer.destroy(); } catch (gone) { /* already closed */ }
         mp.peer = null;
-      });
+        mp.role = "";
+        mpStatus.textContent = "That room did not answer.";      });
     });
   }
 
@@ -2744,10 +3801,26 @@
 
   function bindGame() {
     document.getElementById("begin").addEventListener("click", beginGame);
+    function setPad(on) {
+      document.body.classList.toggle("pad", on);
+      document.getElementById("pad").setAttribute("aria-pressed", on ? "true" : "false");
+      if (!on) {
+        document.body.classList.remove("mp-open");
+        document.getElementById("players").setAttribute("aria-pressed", "false");
+      }
+      if (!splashEl.hidden) {
+        document.getElementById("hint-keys").hidden = on;
+        document.getElementById("hint-pad").hidden = !on;
+      }
+    }
     document.getElementById("pad").addEventListener("click", function () {
-      document.body.classList.toggle("pad");
+      setPad(!document.body.classList.contains("pad"));
     });
-    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) document.body.classList.add("pad");
+    document.getElementById("players").addEventListener("click", function () {
+      const open = document.body.classList.toggle("mp-open");
+      this.setAttribute("aria-pressed", open ? "true" : "false");
+    });
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) setPad(true);
     bindStick(document.getElementById("stick-move"), stick.move);
     bindStick(document.getElementById("stick-aim"), stick.aim);
     document.getElementById("pad-e").addEventListener("click", function () {
@@ -2759,7 +3832,17 @@
     radio.audio.addEventListener("ended", function () { startTrack(radio.index + 1); });
     radioLabel.addEventListener("click", function () { startTrack(radio.index + 1); });
     document.getElementById("mp-host").addEventListener("click", hostRoom);
-    document.getElementById("mp-join").addEventListener("click", joinRoom);
+    document.getElementById("mp-join").addEventListener("click", function () { joinRoom(); });
+    document.getElementById("mp-code").addEventListener("input", function () {
+      const clean = cleanCode(this.value);
+      if (this.value !== clean) this.value = clean;
+    });
+    document.getElementById("mp-qr-card").addEventListener("click", openQrModal);
+    document.getElementById("qr-close").addEventListener("click", closeQrModal);
+    document.getElementById("qr-copy").addEventListener("click", copyInvite);
+    document.getElementById("qr-modal").addEventListener("click", function (e) {
+      if (e.target.id === "qr-modal") closeQrModal();
+    });
     document.getElementById("debug").addEventListener("click", function (e) {
       const act = e.target && e.target.getAttribute("data-d");
       if (act === "star") addStars(1);
@@ -2767,6 +3850,7 @@
       if (act === "clear") stars = 0;
     });
     window.addEventListener("keydown", function (e) {
+      if (e.code === "Escape") { closeQrModal(); return; }
       if (typing(e.target)) return;
       if (!started) { beginGame(); return; }
       if (e.code === "ArrowUp" || e.code === "ArrowDown" || e.code === "ArrowLeft" || e.code === "ArrowRight" || e.code === "Space") e.preventDefault();
@@ -2819,6 +3903,7 @@
   }
 
   function draw() {
+    ctx.globalAlpha = 1;
     const pal = night ? NIGHT : DAY;
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = pal.fog;
@@ -2840,6 +3925,9 @@
           if (!touchesCity(greens[i].rings[0])) continue;
           drawRingPath(greens[i].rings);
           ctx.fill("evenodd");
+          const ring = greens[i].rings[0];
+          const wood = kind === "wood";
+          sprinkle(ring, null, wood ? 12 : 16, 220, function (x, y) { drawTree(x, y, wood); });
         }
       }
     }
@@ -2850,6 +3938,11 @@
         if (!hitsBox(ringBox(water[i][0]), bounds)) continue;
         drawRingPath(water[i]);
         ctx.fill("evenodd");
+        sprinkle(water[i][0], water[i].slice(1), 16, 36, function (x, y, h) {
+          if (h < 0.45) return;
+          ctx.fillStyle = shade(pal.water, 1.18);
+          ctx.fillRect(x, y, 3, 1);
+        });
       }
       const ways = tiles[t].waterways;
       for (let i = 0; i < ways.length; i++) {
@@ -2864,8 +3957,17 @@
         const road = roads[i];
         if (!touchesCity(road.pts)) continue;
         const main = road.cls === "motorway" || road.cls === "trunk" || road.cls === "primary";
-        const color = road.cls === "path" ? pal.path : main ? pal.roadMain : pal.road;
-        strokeLine(road.pts, Math.max(1, road.metres * pxPerMetre()), color);
+        const asphalt = road.cls === "path" ? pal.path : main ? pal.roadMain : pal.road;
+        const width = Math.max(1, road.metres * pxPerMetre());
+        if (road.cls !== "path" && width >= 2) {
+          strokeLine(road.pts, width + Math.min(4.8 * pxPerMetre(), width * 0.85), pal.path);
+        }
+        strokeLine(road.pts, width, asphalt);
+        if (main && width >= 3 && scale >= 0.6) {
+          ctx.setLineDash([2, 5]);
+          strokeLine(road.pts, 1, shade(asphalt, 1.28));
+          ctx.setLineDash([]);
+        }
       }
     }
 
@@ -2876,13 +3978,22 @@
         if (hitsBox(list[i], bounds)) buildings.push(list[i]);
       }
     }
+    for (let i = 0; i < buildings.length; i++) drawCastShadow(buildings[i]);
     const queue = [];
-    for (let i = 0; i < buildings.length; i++) queue.push({ lat: buildings[i].minLat, building: buildings[i] });
+    for (let i = 0; i < buildings.length; i++) queue.push({ y: sortY(buildings[i]), building: buildings[i] });
     addActorQueue(queue);
-    queue.sort(function (a, b) { return b.lat - a.lat; });
+    queue.sort(function (a, b) { return a.y - b.y; });
     for (let i = 0; i < queue.length; i++) {
       if (queue[i].building) drawBuilding(queue[i].building, pal);
       else drawActor(queue[i].actor);
+    }
+    if (!night) {
+      const haze = ctx.createLinearGradient(0, 0, 0, bufH);
+      haze.addColorStop(0, "rgba(228, 164, 146, 0.18)");
+      haze.addColorStop(0.42, "rgba(236, 196, 158, 0.07)");
+      haze.addColorStop(1, "rgba(236, 196, 158, 0)");
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, 0, bufW, bufH);
     }
     drawMini();
   }
@@ -3031,9 +4142,9 @@
     bindGame();
     resize();
     const hash = readHash();
-    if (hash) {
+    if (hash && inPlayableCity(hash.lat, hash.lon)) {
       placePlayer(hash.lat, hash.lon);
-      scale = clampScale(hash.scale < 0.15 ? 1.15 : hash.scale);
+      scale = clampScale(hash.scale < 0.4 ? 1.15 : hash.scale);
     } else {
       placePlayer(START.lat, START.lon);
       scale = clampScale(1.15);
@@ -3043,6 +4154,16 @@
     cam.y = m.y;
     writeHashNow();
     startLoop();
+    const pending = roomFromUrl();
+    if (pending.length === 4) {
+      document.getElementById("mp-code").value = pending;
+      if (document.body.classList.contains("pad")) {
+        document.body.classList.add("mp-open");
+        document.getElementById("players").setAttribute("aria-pressed", "true");
+      }
+      beginGame();
+      joinRoom(pending);
+    }
     fetch(TILEJSON).then(function (res) {
       if (!res.ok) throw new Error(String(res.status));
       return res.json();
