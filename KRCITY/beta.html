@@ -1,0 +1,1198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>London</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      background: #b7aea0;
+      color: #2a261f;
+      font-family: "Courier New", Courier, monospace;
+      overflow: hidden;
+      touch-action: none;
+    }
+    body.night { background: #10151f; color: #efe6d4; }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      touch-action: none;
+      cursor: grab;
+    }
+    canvas.dragging { cursor: grabbing; }
+    #hud {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      z-index: 2;
+      max-width: min(420px, calc(100vw - 28px));
+      padding: 10px 12px;
+      background: rgba(244, 239, 230, 0.9);
+      border: 1px solid rgba(42, 38, 31, 0.35);
+      pointer-events: none;
+    }
+    body.night #hud {
+      background: rgba(20, 27, 39, 0.88);
+      border-color: rgba(239, 230, 212, 0.28);
+    }
+    h1 {
+      font-size: 15px;
+      font-weight: normal;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+    .hint {
+      margin-top: 4px;
+      font-size: 12px;
+      line-height: 1.4;
+      color: #6d655a;
+    }
+    body.night .hint { color: #b7ad9e; }
+    .row { display: flex; gap: 6px; margin-top: 8px; }
+    button {
+      pointer-events: auto;
+      font: inherit;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: inherit;
+      background: transparent;
+      border: 1px solid currentColor;
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+    button:hover { background: rgba(42, 38, 31, 0.08); }
+    body.night button:hover { background: rgba(239, 230, 212, 0.08); }
+    #status {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #6d655a;
+      min-height: 1em;
+    }
+    body.night #status { color: #b7ad9e; }
+    #credit {
+      position: absolute;
+      left: 14px;
+      bottom: 10px;
+      z-index: 2;
+      font-size: 11px;
+      line-height: 1.4;
+      color: #6d655a;
+    }
+    body.night #credit { color: #b7ad9e; }
+    #credit a { color: inherit; }
+  </style>
+</head>
+<body>
+  <canvas id="map" aria-label="Isometric map of Greater London. Drag to move, scroll or pinch to zoom."></canvas>
+  <div id="hud">
+    <h1>London</h1>
+    <p class="hint">Drag to move. Scroll or pinch to zoom.</p>
+    <div class="row">
+      <button id="night" type="button" aria-pressed="false">Night</button>
+      <button id="whole" type="button">Whole map</button>
+    </div>
+    <p id="status" role="status">Drawing London…</p>
+  </div>
+  <p id="credit">
+    <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+    · <a href="https://openmaptiles.org/">OpenMapTiles</a>
+    · <a href="https://openfreemap.org/">OpenFreeMap</a>
+  </p>
+  <script>
+(function () {
+  /* Greater London, OSM relation 175342, simplified. */
+  const BOUNDARY = decodeRing("-0.50972,51.46918,-0.50596,51.47248,-0.50351,51.48052,-0.49872,51.48608,-0.49919,51.48858,-0.49481,51.49268,-0.49046,51.49385,-0.48868,51.49598,-0.48976,51.49897,-0.48619,51.50091,-0.48319,51.50665,-0.48557,51.51009,-0.48976,51.51153,-0.48970,51.51406,-0.49205,51.51603,-0.49036,51.52004,-0.49084,51.52644,-0.48899,51.52907,-0.49050,51.53416,-0.49551,51.53854,-0.49181,51.54160,-0.49138,51.54612,-0.48939,51.54633,-0.48662,51.55003,-0.47774,51.55487,-0.47662,51.55803,-0.47752,51.56027,-0.48115,51.56076,-0.48260,51.56572,-0.48477,51.56684,-0.48403,51.57119,-0.48555,51.57384,-0.48405,51.57512,-0.48896,51.57727,-0.48962,51.58177,-0.49472,51.58461,-0.49958,51.59218,-0.49859,51.59444,-0.50090,51.60018,-0.50025,51.60128,-0.49705,51.60113,-0.49633,51.60240,-0.49925,51.60893,-0.49541,51.61868,-0.50020,51.62213,-0.49765,51.62667,-0.50033,51.62880,-0.49914,51.63058,-0.49660,51.63176,-0.49156,51.63076,-0.48788,51.62676,-0.47671,51.62190,-0.46893,51.61670,-0.45715,51.61229,-0.44890,51.61532,-0.44557,51.61962,-0.44060,51.62007,-0.42650,51.61700,-0.41664,51.61642,-0.41116,51.61381,-0.39949,51.61340,-0.37164,51.61935,-0.36556,51.62133,-0.35979,51.62523,-0.34925,51.62691,-0.33983,51.63081,-0.33831,51.62947,-0.33300,51.63383,-0.31982,51.63822,-0.31670,51.64053,-0.30435,51.63631,-0.29615,51.63544,-0.28141,51.63834,-0.27374,51.63867,-0.27289,51.64210,-0.26827,51.64238,-0.26837,51.64383,-0.26438,51.64362,-0.26330,51.64483,-0.25736,51.64183,-0.25190,51.64721,-0.25061,51.65605,-0.24789,51.65524,-0.22894,51.65997,-0.22649,51.65716,-0.21983,51.66066,-0.21892,51.66006,-0.21342,51.66237,-0.21216,51.66135,-0.20789,51.66286,-0.21116,51.66695,-0.20986,51.66756,-0.20798,51.66659,-0.20566,51.66860,-0.20225,51.66780,-0.20338,51.67012,-0.19990,51.67017,-0.19903,51.66820,-0.19488,51.66830,-0.19669,51.66548,-0.19109,51.66389,-0.18782,51.66788,-0.18196,51.66865,-0.17535,51.67345,-0.17250,51.67309,-0.16363,51.68240,-0.16352,51.68811,-0.14940,51.68551,-0.13540,51.68872,-0.12183,51.68856,-0.10977,51.69167,-0.10487,51.69185,-0.09480,51.69011,-0.08394,51.68996,-0.06204,51.68301,-0.04921,51.68427,-0.01109,51.68087,-0.01151,51.66379,-0.00895,51.66040,-0.01229,51.64623,-0.00737,51.64616,-0.00822,51.64361,-0.00401,51.64272,-0.00052,51.64371,0.00104,51.64176,0.01739,51.64026,0.02269,51.64111,0.02306,51.63772,0.02513,51.63729,0.02571,51.63456,0.02179,51.62883,0.02906,51.62511,0.04088,51.61567,0.05368,51.61828,0.05418,51.61672,0.05015,51.61639,0.04819,51.61321,0.06254,51.60706,0.07281,51.60469,0.07914,51.60705,0.08445,51.60636,0.08712,51.60447,0.08890,51.60485,0.09257,51.60620,0.09185,51.60821,0.09481,51.61078,0.09226,51.61357,0.09804,51.61542,0.10014,51.61272,0.10339,51.61345,0.10381,51.61255,0.11668,51.61692,0.11928,51.61537,0.12916,51.62144,0.13608,51.62360,0.15588,51.62332,0.16887,51.62142,0.18037,51.62447,0.18121,51.62582,0.18590,51.62437,0.18597,51.62552,0.18937,51.62449,0.19475,51.62571,0.20359,51.62517,0.22205,51.63012,0.22406,51.63173,0.23732,51.62407,0.25277,51.61743,0.26408,51.60887,0.26309,51.60732,0.25807,51.60653,0.25398,51.60160,0.26985,51.59957,0.27126,51.58903,0.28672,51.57346,0.29026,51.56430,0.31301,51.56582,0.31527,51.55783,0.32203,51.55420,0.32228,51.55278,0.32513,51.55306,0.32779,51.55099,0.32887,51.54584,0.33142,51.54594,0.33387,51.54249,0.33400,51.54050,0.33140,51.54004,0.33156,51.54080,0.32151,51.54050,0.30069,51.53875,0.29718,51.53766,0.29773,51.53532,0.26532,51.53215,0.26668,51.52331,0.26423,51.52164,0.26365,51.51787,0.25381,51.51788,0.25082,51.52882,0.24630,51.52653,0.24581,51.52352,0.24283,51.52439,0.24101,51.52261,0.24070,51.52121,0.24427,51.52047,0.24488,51.51876,0.23715,51.51933,0.24111,51.51374,0.23995,51.51305,0.24189,51.50796,0.22660,51.50659,0.22994,51.49937,0.22427,51.49731,0.22163,51.49781,0.21499,51.49648,0.21053,51.49024,0.21031,51.48588,0.21670,51.48504,0.22368,51.48227,0.22013,51.48001,0.21689,51.47991,0.21644,51.47680,0.21154,51.47509,0.21185,51.47332,0.20878,51.47096,0.21144,51.46836,0.21059,51.46248,0.20324,51.45875,0.20336,51.45432,0.19906,51.45211,0.19303,51.45170,0.19100,51.44876,0.18761,51.44872,0.18736,51.44688,0.18412,51.44464,0.17601,51.44199,0.17282,51.44329,0.16666,51.43505,0.16667,51.43130,0.16435,51.42862,0.15585,51.43088,0.15374,51.42752,0.15311,51.42232,0.15113,51.42043,0.15461,51.41847,0.15103,51.41762,0.14913,51.41244,0.15374,51.41127,0.15291,51.40871,0.14929,51.40914,0.14867,51.40813,0.15522,51.40397,0.15895,51.39582,0.16236,51.39249,0.14771,51.39280,0.14981,51.39087,0.14863,51.38867,0.15043,51.38602,0.14959,51.38009,0.15321,51.37804,0.15251,51.37523,0.14957,51.37358,0.15159,51.36838,0.14941,51.36916,0.14502,51.36285,0.14587,51.35822,0.14259,51.35073,0.13941,51.34698,0.13617,51.34594,0.13693,51.34417,0.12519,51.34587,0.11843,51.34415,0.11665,51.34130,0.12166,51.33364,0.11788,51.32966,0.11572,51.32951,0.11418,51.32740,0.11013,51.32804,0.10973,51.32668,0.10487,51.32741,0.10076,51.32559,0.09615,51.32129,0.08776,51.31831,0.08500,51.31602,0.08354,51.31053,0.08485,51.30605,0.08279,51.30563,0.08631,51.30017,0.09107,51.29676,0.08155,51.29184,0.05863,51.28936,0.05602,51.29240,0.05436,51.29209,0.05076,51.29399,0.04570,51.29401,0.04237,51.29267,0.04427,51.29858,0.04228,51.30192,0.03288,51.30752,0.02481,51.30216,0.01907,51.29169,0.01498,51.29179,0.00836,51.31036,0.01032,51.31614,0.00655,51.31566,0.00227,51.32914,-0.00059,51.32879,-0.00876,51.33390,-0.01102,51.33356,-0.01436,51.32980,-0.02208,51.33810,-0.03280,51.33744,-0.03792,51.33871,-0.04199,51.33381,-0.05029,51.33264,-0.05111,51.33085,-0.04790,51.32525,-0.04979,51.32527,-0.05133,51.32245,-0.06411,51.31860,-0.07006,51.31889,-0.07104,51.32123,-0.07895,51.31977,-0.07886,51.31809,-0.08483,51.31587,-0.08196,51.31065,-0.08885,51.30722,-0.09120,51.30147,-0.09740,51.30112,-0.09435,51.29936,-0.11108,51.29225,-0.11485,51.29244,-0.11780,51.28710,-0.12432,51.28676,-0.13056,51.29312,-0.13114,51.29548,-0.13446,51.29838,-0.13635,51.29827,-0.13734,51.30078,-0.14088,51.29955,-0.14359,51.30126,-0.14565,51.29983,-0.15534,51.30128,-0.15776,51.30443,-0.15454,51.30645,-0.15719,51.30671,-0.15434,51.31032,-0.15836,51.31099,-0.15720,51.31339,-0.16191,51.31963,-0.15647,51.32139,-0.15863,51.32398,-0.16060,51.32324,-0.16419,51.32604,-0.16436,51.32813,-0.16229,51.32889,-0.16308,51.33026,-0.17286,51.33001,-0.17414,51.33321,-0.18200,51.33785,-0.18736,51.34078,-0.19732,51.34360,-0.20120,51.33988,-0.21305,51.33555,-0.21199,51.33327,-0.21609,51.32980,-0.22084,51.32980,-0.22921,51.33589,-0.22982,51.33652,-0.21726,51.34339,-0.21778,51.34563,-0.22042,51.35142,-0.22209,51.35132,-0.22274,51.35709,-0.22687,51.36259,-0.23319,51.36601,-0.23382,51.36532,-0.23782,51.36701,-0.24538,51.36689,-0.24464,51.37442,-0.24616,51.38022,-0.25342,51.37877,-0.26102,51.37960,-0.26469,51.37559,-0.28411,51.36515,-0.28849,51.36213,-0.28523,51.36119,-0.29122,51.35658,-0.29287,51.35239,-0.29925,51.34837,-0.30412,51.34314,-0.30597,51.33518,-0.31931,51.32781,-0.32831,51.32646,-0.33076,51.32886,-0.32912,51.33026,-0.32748,51.34401,-0.33053,51.34842,-0.31996,51.35963,-0.31695,51.37292,-0.31434,51.37464,-0.30870,51.37545,-0.30739,51.37838,-0.31174,51.38743,-0.31319,51.38883,-0.31598,51.38763,-0.31682,51.38857,-0.31413,51.39022,-0.31676,51.39293,-0.31772,51.39367,-0.32461,51.39150,-0.32784,51.39184,-0.34053,51.40302,-0.35907,51.41188,-0.36442,51.41166,-0.37812,51.40789,-0.38337,51.40854,-0.38380,51.41012,-0.38920,51.41032,-0.39031,51.41434,-0.38614,51.41428,-0.38666,51.42008,-0.39138,51.42234,-0.39780,51.42355,-0.40593,51.42267,-0.41089,51.42734,-0.41311,51.42785,-0.41383,51.43007,-0.41910,51.43236,-0.42751,51.43082,-0.42956,51.42880,-0.44002,51.43062,-0.43977,51.43462,-0.44774,51.43500,-0.44631,51.44000,-0.45649,51.43811,-0.45541,51.44212,-0.45746,51.44300,-0.45748,51.44909,-0.46150,51.44899,-0.46134,51.45239,-0.45931,51.45272,-0.45866,51.45632,-0.47358,51.45863,-0.47714,51.46134,-0.48588,51.46131,-0.49388,51.46272,-0.49814,51.46643,-0.50376,51.46771,-0.50880,51.46709,-0.51030,51.46750");
+
+  const BBOX = { west: -0.5103751, south: 51.2867601, east: 0.3340155, north: 51.6918741 };
+  const MARGIN = 0.03;
+  const ORIGIN = { lon: -0.08818, lat: 51.48932 };
+  const START = { lat: 51.506, lon: -0.0875, scale: 0.75 };
+  const MAX_SCALE = 3;
+  const PIXEL = 2;
+  const R = 6371008.8;
+  const RAD = Math.PI / 180;
+  const K = 2;
+  const KZ = K * Math.sqrt(1.5);
+  const SIN45 = Math.SQRT1_2;
+  const M_PER_LON = RAD * R * Math.cos(ORIGIN.lat * RAD);
+  const M_PER_LAT = RAD * R;
+  const TILEJSON = "https://tiles.openfreemap.org/backup_planet";
+  const WANTED = new Set(["water", "waterway", "park", "landuse", "landcover", "transportation", "building"]);
+  const HEIGHT_CAP = 400;
+  const NAMES = {
+    white: "#f4f1ea", black: "#2a2a2a", grey: "#9a9a9a", gray: "#9a9a9a",
+    red: "#b54a3c", blue: "#5a81a0", green: "#6a8f62", brown: "#8a5a3a",
+    beige: "#d9cbb2", yellow: "#e2c56a", orange: "#d48741", silver: "#c5c8cc"
+  };
+  const DAY = {
+    fog: "#b7aea0", land: "#e6dfd2", park: "#7ea36a", wood: "#5e8a56",
+    water: "#7fa4b8", road: "#b7aa96", roadMain: "#8f8272", path: "#d3cbbd",
+    brick: "#c48b6a", stone: "#d5cec2", glass: "#8eafc0", window: "#f0c56b", windowHot: "#fff1c2"
+  };
+  const NIGHT = {
+    fog: "#10151f", land: "#2c3444", park: "#1c3326", wood: "#163026",
+    water: "#173044", road: "#3a4252", roadMain: "#4a5466", path: "#2c3442",
+    brick: "#3a2c32", stone: "#3a404c", glass: "#243848", window: "#f2c56b", windowHot: "#fff1c2"
+  };
+
+  const canvas = document.getElementById("map");
+  const ctx = canvas.getContext("2d");
+  const statusEl = document.getElementById("status");
+  const nightBtn = document.getElementById("night");
+  const text = new TextDecoder("utf-8");
+
+  let bufW = 2;
+  let bufH = 2;
+  let cam = { x: 0, y: 0 };
+  let scale = START.scale;
+  let night = false;
+  let template = "";
+  let seenFirst = false;
+  const cache = new Map();
+  const inflight = new Set();
+  const queue = [];
+  let active = 0;
+  let raf = 0;
+  let hashTimer = 0;
+  const pointers = new Map();
+  let drag = null;
+  let pinch = null;
+
+  function decodeRing(flat) {
+    const n = flat.split(",");
+    const ring = new Array(n.length / 2);
+    for (let i = 0; i < n.length; i += 2) ring[i / 2] = [Number(n[i]), Number(n[i + 1])];
+    return ring;
+  }
+
+  function shade(hex, factor) {
+    const n = parseInt(hex.slice(1), 16);
+    const ch = (v) => Math.max(0, Math.min(255, Math.round(v * factor)));
+    const r = ch((n >> 16) & 255);
+    const g = ch((n >> 8) & 255);
+    const b = ch(n & 255);
+    return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
+  function parseColour(value) {
+    if (!value || typeof value !== "string") return null;
+    const c = value.trim().toLowerCase();
+    if (NAMES[c]) return NAMES[c];
+    if (/^#[0-9a-f]{3}$/.test(c)) return "#" + c.slice(1).split("").map((ch) => ch + ch).join("");
+    if (/^#[0-9a-f]{6}$/.test(c)) return c;
+    return null;
+  }
+
+  function toMap(lon, lat, h) {
+    const east = (lon - ORIGIN.lon) * M_PER_LON;
+    const north = (lat - ORIGIN.lat) * M_PER_LAT;
+    const p = (east + north) * SIN45;
+    const q = (east - north) * SIN45;
+    return {
+      x: (p + q) * K,
+      y: ((q - p) * K) / 2 - (h || 0) * KZ
+    };
+  }
+
+  function toLonLat(x, y) {
+    const sum = x / K;
+    const diff = (2 * y) / K;
+    const p = (sum - diff) / 2;
+    const q = (sum + diff) / 2;
+    const east = (p + q) * SIN45;
+    const north = (p - q) * SIN45;
+    return {
+      lon: ORIGIN.lon + east / M_PER_LON,
+      lat: ORIGIN.lat + north / M_PER_LAT
+    };
+  }
+
+  function screenGround(lon, lat) {
+    const m = toMap(lon, lat, 0);
+    return {
+      x: Math.round((m.x - cam.x) * scale / PIXEL + bufW / 2),
+      y: Math.round((m.y - cam.y) * scale / PIXEL + bufH / 2)
+    };
+  }
+
+  function liftPx(h) {
+    if (h <= 0) return 0;
+    return Math.max(1, Math.round(h * KZ * scale / PIXEL));
+  }
+
+  function pxPerMetre() {
+    return K * Math.SQRT2 * scale / PIXEL;
+  }
+
+  function limits() {
+    const pts = [
+      toMap(BBOX.west, BBOX.south, 0),
+      toMap(BBOX.east, BBOX.south, 0),
+      toMap(BBOX.west, BBOX.north, 0),
+      toMap(BBOX.east, BBOX.north, 0)
+    ];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      minX = Math.min(minX, pts[i].x);
+      maxX = Math.max(maxX, pts[i].x);
+      minY = Math.min(minY, pts[i].y);
+      maxY = Math.max(maxY, pts[i].y);
+    }
+    const fit = Math.min(
+      (bufW * PIXEL * 0.88) / Math.max(1, maxX - minX),
+      (bufH * PIXEL * 0.88) / Math.max(1, maxY - minY)
+    );
+    return { min: Math.min(fit * 0.92, MAX_SCALE), fit: Math.min(fit, MAX_SCALE) };
+  }
+
+  function clampScale(value) {
+    return Math.min(MAX_SCALE, Math.max(limits().min, value));
+  }
+
+  function clampCam() {
+    const g = toLonLat(cam.x, cam.y);
+    const lon = Math.min(BBOX.east + MARGIN, Math.max(BBOX.west - MARGIN, g.lon));
+    const lat = Math.min(BBOX.north + MARGIN, Math.max(BBOX.south - MARGIN, g.lat));
+    if (lon !== g.lon || lat !== g.lat) {
+      const p = toMap(lon, lat, 0);
+      cam.x = p.x;
+      cam.y = p.y;
+    }
+  }
+
+  function setView(lat, lon, nextScale) {
+    const p = toMap(lon, lat, 0);
+    cam.x = p.x;
+    cam.y = p.y;
+    scale = clampScale(nextScale);
+    clampCam();
+  }
+
+  function formatHash() {
+    const g = toLonLat(cam.x, cam.y);
+    const digits = scale >= 0.1 ? 2 : 3;
+    return "#" + g.lat.toFixed(5) + "," + g.lon.toFixed(5) + "," + scale.toFixed(digits);
+  }
+
+  function writeHashNow() {
+    const next = formatHash();
+    if (location.hash !== next) history.replaceState(null, "", next);
+  }
+
+  function scheduleHash() {
+    clearTimeout(hashTimer);
+    hashTimer = setTimeout(writeHashNow, 200);
+  }
+
+  function readHash() {
+    const raw = location.hash.replace(/^#/, "").trim();
+    if (!raw) return null;
+    const parts = raw.split(",");
+    if (parts.length < 2 || parts.length > 3) return null;
+    const lat = Number(parts[0]);
+    const lon = Number(parts[1]);
+    const sc = parts.length === 3 ? Number(parts[2]) : START.scale;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(sc)) return null;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180 || sc <= 0) return null;
+    return { lat: lat, lon: lon, scale: sc };
+  }
+
+  function inside(lon, lat) {
+    let hit = false;
+    for (let i = 0, j = BOUNDARY.length - 1; i < BOUNDARY.length; j = i++) {
+      const xi = BOUNDARY[i][0], yi = BOUNDARY[i][1];
+      const xj = BOUNDARY[j][0], yj = BOUNDARY[j][1];
+      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+    return hit;
+  }
+
+  function chooseZ(sc) {
+    if (sc >= 0.35) return 14;
+    if (sc >= 0.12) return 13;
+    if (sc >= 0.04) return 12;
+    return 11;
+  }
+
+  function viewBounds() {
+    const pad = 900;
+    const hw = (bufW * PIXEL) / scale / 2 + pad;
+    const hh = (bufH * PIXEL) / scale / 2 + pad;
+    const sw = toLonLat(cam.x - hw, cam.y + hh);
+    const ne = toLonLat(cam.x + hw, cam.y - hh);
+    return {
+      west: Math.min(sw.lon, ne.lon),
+      east: Math.max(sw.lon, ne.lon),
+      south: Math.min(sw.lat, ne.lat),
+      north: Math.max(sw.lat, ne.lat)
+    };
+  }
+
+  function lonToTileX(lon, z) {
+    return Math.floor(((lon + 180) / 360) * 2 ** z);
+  }
+
+  function latToTileY(lat, z) {
+    const r = lat * RAD;
+    return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z);
+  }
+
+  function tilesFor(bounds, z) {
+    const max = 2 ** z;
+    let x0 = lonToTileX(bounds.west, z);
+    let x1 = lonToTileX(bounds.east, z);
+    let y0 = latToTileY(bounds.north, z);
+    let y1 = latToTileY(bounds.south, z);
+    x0 = Math.max(0, Math.min(max - 1, x0));
+    x1 = Math.max(0, Math.min(max - 1, x1));
+    y0 = Math.max(0, Math.min(max - 1, y0));
+    y1 = Math.max(0, Math.min(max - 1, y1));
+    const tiles = [];
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) tiles.push({ z: z, x: x, y: y });
+    }
+    return tiles;
+  }
+
+  function tileKey(t) { return t.z + "/" + t.x + "/" + t.y; }
+
+  function remember(key, value) {
+    if (cache.has(key)) cache.delete(key);
+    cache.set(key, value);
+    while (cache.size > 72) cache.delete(cache.keys().next().value);
+  }
+
+  function pump() {
+    while (active < 6 && queue.length) {
+      const job = queue.shift();
+      active++;
+      job().finally(function () {
+        active--;
+        pump();
+      });
+    }
+  }
+
+  function neededTiles() {
+    return tilesFor(viewBounds(), chooseZ(scale));
+  }
+
+  function refreshStatus() {
+    const need = neededTiles();
+    let pending = 0;
+    let failed = 0;
+    let ready = 0;
+    for (let i = 0; i < need.length; i++) {
+      const key = tileKey(need[i]);
+      if (inflight.has(key) || queue.some(function (item) { return item.key === key; })) pending++;
+      else if (!cache.has(key)) pending++;
+      else if (cache.get(key).error) failed++;
+      else ready++;
+    }
+    if (!template) {
+      statusEl.textContent = "Drawing London…";
+      return;
+    }
+    if (ready > 0 && pending === 0) {
+      seenFirst = true;
+      statusEl.textContent = failed === need.length ? "The map data did not load." : "";
+      return;
+    }
+    if (!seenFirst || pending > 0 && ready === 0) statusEl.textContent = "Drawing London…";
+    else statusEl.textContent = "";
+  }
+
+  function updateTiles() {
+    if (!template) return;
+    const tiles = neededTiles();
+    for (let i = 0; i < tiles.length; i++) ensureTile(tiles[i]);
+    refreshStatus();
+  }
+
+  function ensureTile(t) {
+    const key = tileKey(t);
+    if (cache.has(key) || inflight.has(key)) return;
+    inflight.add(key);
+    const job = function () {
+      const url = template.replace("{z}", t.z).replace("{x}", t.x).replace("{y}", t.y);
+      return fetch(url).then(function (res) {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.arrayBuffer();
+      }).then(function (buf) {
+        remember(key, decodeTile(new Uint8Array(buf), t));
+      }).catch(function () {
+        remember(key, emptyTile(true));
+      }).finally(function () {
+        inflight.delete(key);
+        requestRender();
+        refreshStatus();
+      });
+    };
+    job.key = key;
+    queue.push(job);
+    pump();
+  }
+
+  function emptyTile(error) {
+    return { error: !!error, water: [], greens: [], roads: [], waterways: [], buildings: [] };
+  }
+
+  function readVarint(b, pos) {
+    let result = 0;
+    let shift = 0;
+    let byte = 0;
+    do {
+      byte = b[pos++];
+      result += (byte & 0x7f) * 2 ** shift;
+      shift += 7;
+    } while (byte & 0x80);
+    return [result, pos];
+  }
+
+  function zigzag(n) {
+    return (n % 2) ? -((n + 1) / 2) : n / 2;
+  }
+
+  function skipField(b, pos, wire) {
+    if (wire === 0) return readVarint(b, pos)[1];
+    if (wire === 1) return pos + 8;
+    if (wire === 5) return pos + 4;
+    if (wire === 2) {
+      const len = readVarint(b, pos);
+      return len[1] + len[0];
+    }
+    throw new Error("wire");
+  }
+
+  function layerName(b) {
+    let pos = 0;
+    while (pos < b.length) {
+      const key = readVarint(b, pos);
+      pos = key[1];
+      const field = key[0] >> 3;
+      const wire = key[0] & 7;
+      if (field === 1 && wire === 2) {
+        const len = readVarint(b, pos);
+        return text.decode(b.subarray(len[1], len[1] + len[0]));
+      }
+      pos = skipField(b, pos, wire);
+    }
+    return "";
+  }
+
+  function parsePacked(b) {
+    const out = [];
+    let pos = 0;
+    while (pos < b.length) {
+      const v = readVarint(b, pos);
+      pos = v[1];
+      out.push(v[0]);
+    }
+    return out;
+  }
+
+  function parseValue(b) {
+    let pos = 0;
+    let out = null;
+    while (pos < b.length) {
+      const key = readVarint(b, pos);
+      pos = key[1];
+      const field = key[0] >> 3;
+      const wire = key[0] & 7;
+      if (wire === 0) {
+        const v = readVarint(b, pos);
+        pos = v[1];
+        if (field === 7) out = v[0] !== 0;
+        else out = field === 6 ? zigzag(v[0]) : v[0];
+      } else if (wire === 2 && field === 1) {
+        const len = readVarint(b, pos);
+        pos = len[1];
+        out = text.decode(b.subarray(pos, pos + len[0]));
+        pos += len[0];
+      } else if (wire === 5 && field === 2) {
+        out = new DataView(b.buffer, b.byteOffset + pos, 4).getFloat32(0, true);
+        pos += 4;
+      } else if (wire === 1 && field === 3) {
+        out = new DataView(b.buffer, b.byteOffset + pos, 8).getFloat64(0, true);
+        pos += 8;
+      } else pos = skipField(b, pos, wire);
+    }
+    return out;
+  }
+
+  function decodeGeom(geom) {
+    let x = 0;
+    let y = 0;
+    let i = 0;
+    const lines = [];
+    let line = null;
+    while (i < geom.length) {
+      const cmd = geom[i++];
+      const id = cmd & 7;
+      const count = cmd >> 3;
+      if (id === 1 || id === 2) {
+        if (id === 1) {
+          if (line && line.length) lines.push(line);
+          line = [];
+        }
+        if (!line) line = [];
+        for (let c = 0; c < count && i + 1 < geom.length; c++) {
+          x += zigzag(geom[i++]);
+          y += zigzag(geom[i++]);
+          line.push([x, y]);
+        }
+      } else if (id === 7) {
+        if (line && line.length) {
+          lines.push(line);
+          line = [];
+        }
+      }
+    }
+    if (line && line.length) lines.push(line);
+    return lines;
+  }
+
+  function signedArea(ring) {
+    let a = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const j = (i + 1) % ring.length;
+      a += ring[i][0] * ring[j][1] - ring[j][0] * ring[i][1];
+    }
+    return a / 2;
+  }
+
+  function parseFeature(b) {
+    let pos = 0;
+    let id = 0;
+    let type = 0;
+    const tags = [];
+    let geom = [];
+    while (pos < b.length) {
+      const key = readVarint(b, pos);
+      pos = key[1];
+      const field = key[0] >> 3;
+      const wire = key[0] & 7;
+      if (wire === 0) {
+        const v = readVarint(b, pos);
+        pos = v[1];
+        if (field === 1) id = v[0];
+        else if (field === 2) tags.push(v[0]);
+        else if (field === 3) type = v[0];
+        else if (field === 4) geom.push(v[0]);
+      } else if (wire === 2) {
+        const len = readVarint(b, pos);
+        pos = len[1];
+        const slice = b.subarray(pos, pos + len[0]);
+        pos += len[0];
+        if (field === 2) parsePacked(slice).forEach((v) => tags.push(v));
+        else if (field === 4) geom = parsePacked(slice);
+      } else pos = skipField(b, pos, wire);
+    }
+    return { id: id, type: type, tags: tags, geom: geom };
+  }
+
+  function propsOf(feature, keys, values) {
+    const props = {};
+    for (let i = 0; i + 1 < feature.tags.length; i += 2) {
+      const k = keys[feature.tags[i]];
+      if (k) props[k] = values[feature.tags[i + 1]];
+    }
+    return props;
+  }
+
+  function tileLonLat(px, py, tile, extent) {
+    const n = 2 ** tile.z;
+    const lon = ((tile.x + px / extent) / n) * 360 - 180;
+    const yf = (tile.y + py / extent) / n;
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * yf))) * (180 / Math.PI);
+    return [lon, lat];
+  }
+
+  function toLonLatRing(ring, tile, extent) {
+    const out = new Array(ring.length);
+    for (let i = 0; i < ring.length; i++) out[i] = tileLonLat(ring[i][0], ring[i][1], tile, extent);
+    return out;
+  }
+
+  function groupPolys(rings) {
+    const polys = [];
+    for (let i = 0; i < rings.length; i++) {
+      const ring = rings[i];
+      if (ring.length < 3) continue;
+      const area = signedArea(ring);
+      if (Math.abs(area) < 0.5) continue;
+      if (area > 0 || !polys.length) polys.push([ring]);
+      else polys[polys.length - 1].push(ring);
+    }
+    return polys;
+  }
+
+  function ringBox(ring) {
+    let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+    for (let i = 0; i < ring.length; i++) {
+      minLon = Math.min(minLon, ring[i][0]);
+      maxLon = Math.max(maxLon, ring[i][0]);
+      minLat = Math.min(minLat, ring[i][1]);
+      maxLat = Math.max(maxLat, ring[i][1]);
+    }
+    return { minLon: minLon, maxLon: maxLon, minLat: minLat, maxLat: maxLat };
+  }
+
+  function centroid(ring) {
+    let lon = 0;
+    let lat = 0;
+    for (let i = 0; i < ring.length; i++) {
+      lon += ring[i][0];
+      lat += ring[i][1];
+    }
+    return [lon / ring.length, lat / ring.length];
+  }
+
+  function greenKind(layer, props) {
+    const c = props.class;
+    if (layer === "landcover") {
+      if (c === "wood") return "wood";
+      if (c === "grass" || c === "farmland" || c === "wetland") return "park";
+      return "";
+    }
+    if (layer === "landuse") {
+      if (c === "forest") return "wood";
+      if (c === "park" || c === "garden" || c === "grass" || c === "cemetery" || c === "recreation_ground" || c === "pitch" || c === "playground" || c === "allotments") return "park";
+      return "";
+    }
+    if (layer === "park") {
+      if (c === "forest") return "wood";
+      if (c === "park" || c === "garden" || c === "nature_reserve" || c === "national_park") return "park";
+    }
+    return "";
+  }
+
+  function keepRoad(cls, sub, z) {
+    if (cls === "motorway" || cls === "trunk" || cls === "primary") return true;
+    if (z <= 11) return false;
+    if (cls === "secondary") return true;
+    if (z <= 12) return false;
+    if (cls === "tertiary" || cls === "minor" || cls === "residential" || cls === "busway") return true;
+    if (z >= 14 && (cls === "service" || cls === "path")) {
+      if (sub === "platform" || sub === "steps") return false;
+      return true;
+    }
+    return false;
+  }
+
+  function roadMetres(cls) {
+    if (cls === "motorway" || cls === "trunk") return 16;
+    if (cls === "primary") return 11;
+    if (cls === "secondary") return 8;
+    if (cls === "tertiary") return 6;
+    if (cls === "service") return 2.6;
+    if (cls === "path") return 1.6;
+    return 4.2;
+  }
+
+  function decodeTile(buf, tile) {
+    const out = emptyTile(false);
+    let pos = 0;
+    while (pos < buf.length) {
+      const key = readVarint(buf, pos);
+      pos = key[1];
+      const field = key[0] >> 3;
+      const wire = key[0] & 7;
+      if (field === 3 && wire === 2) {
+        const len = readVarint(buf, pos);
+        pos = len[1];
+        const slice = buf.subarray(pos, pos + len[0]);
+        pos += len[0];
+        const name = layerName(slice);
+        if (WANTED.has(name)) readLayer(slice, name, tile, out);
+      } else pos = skipField(buf, pos, wire);
+    }
+    return out;
+  }
+
+  function readLayer(b, name, tile, out) {
+    let pos = 0;
+    let extent = 4096;
+    const keys = [];
+    const values = [];
+    const features = [];
+    while (pos < b.length) {
+      const key = readVarint(b, pos);
+      pos = key[1];
+      const field = key[0] >> 3;
+      const wire = key[0] & 7;
+      if (wire === 2) {
+        const len = readVarint(b, pos);
+        pos = len[1];
+        const slice = b.subarray(pos, pos + len[0]);
+        pos += len[0];
+        if (field === 2) features.push(parseFeature(slice));
+        else if (field === 3) keys.push(text.decode(slice));
+        else if (field === 4) values.push(parseValue(slice));
+      } else if (wire === 0) {
+        const v = readVarint(b, pos);
+        pos = v[1];
+        if (field === 5) extent = v[0];
+      } else pos = skipField(b, pos, wire);
+    }
+
+    for (let f = 0; f < features.length; f++) {
+      const feature = features[f];
+      const props = propsOf(feature, keys, values);
+      const parts = decodeGeom(feature.geom);
+      if (!parts.length) continue;
+      if (name === "building") {
+        if (feature.type !== 3 || props.hide_3d) continue;
+        addBuilding(parts, props, feature.id, tile, extent, out);
+      } else if (name === "water" && feature.type === 3) {
+        addPolys(parts, tile, extent, out.water);
+      } else if (name === "waterway" && feature.type === 2 && props.brunnel !== "tunnel") {
+        for (let i = 0; i < parts.length; i++) {
+          if (parts[i].length < 2) continue;
+          out.waterways.push({ cls: props.class || "stream", pts: toLonLatRing(parts[i], tile, extent) });
+        }
+      } else if ((name === "park" || name === "landuse" || name === "landcover") && feature.type === 3) {
+        const kind = greenKind(name, props);
+        if (!kind) continue;
+        const polys = groupPolys(parts);
+        for (let i = 0; i < polys.length; i++) {
+          out.greens.push({ kind: kind, rings: polys[i].map((ring) => toLonLatRing(ring, tile, extent)) });
+        }
+      } else if (name === "transportation" && feature.type === 2 && props.brunnel !== "tunnel") {
+        if (!keepRoad(props.class, props.subclass, tile.z)) continue;
+        for (let i = 0; i < parts.length; i++) {
+          if (parts[i].length < 2) continue;
+          out.roads.push({
+            cls: props.class || "minor",
+            metres: roadMetres(props.class),
+            pts: toLonLatRing(parts[i], tile, extent)
+          });
+        }
+      }
+    }
+  }
+
+  function addPolys(parts, tile, extent, dest) {
+    const polys = groupPolys(parts);
+    for (let i = 0; i < polys.length; i++) dest.push(polys[i].map((ring) => toLonLatRing(ring, tile, extent)));
+  }
+
+  function addBuilding(parts, props, id, tile, extent, out) {
+    const polys = groupPolys(parts);
+    let height = Number(props.render_height);
+    if (!Number.isFinite(height) || height <= 0) height = tile.z >= 14 ? 8 : 12;
+    height = Math.min(HEIGHT_CAP, height);
+    let minH = Number(props.render_min_height);
+    if (!Number.isFinite(minH) || minH < 0) minH = 0;
+    if (minH >= height) return;
+    for (let i = 0; i < polys.length; i++) {
+      const rings = polys[i].map((ring, idx) => ({
+        pts: toLonLatRing(ring, tile, extent),
+        hole: idx > 0
+      }));
+      const box = ringBox(rings[0].pts);
+      const mid = centroid(rings[0].pts);
+      if (!inside(mid[0], mid[1])) continue;
+      out.buildings.push({
+        id: id || (mid[0] * 1e5 + mid[1] * 1e3) | 0,
+        height: height,
+        minH: minH,
+        color: parseColour(props.colour),
+        rings: rings,
+        minLon: box.minLon,
+        maxLon: box.maxLon,
+        minLat: box.minLat,
+        maxLat: box.maxLat
+      });
+    }
+  }
+
+  function touchesCity(pts) {
+    if (!pts || !pts.length) return false;
+    const step = Math.max(1, Math.floor(pts.length / 6));
+    for (let i = 0; i < pts.length; i += step) {
+      if (inside(pts[i][0], pts[i][1])) return true;
+    }
+    const last = pts[pts.length - 1];
+    return inside(last[0], last[1]);
+  }
+
+  function hitsBox(b, bounds) {
+    return !(b.maxLon < bounds.west || b.minLon > bounds.east || b.maxLat < bounds.south || b.minLat > bounds.north);
+  }
+
+  function drawRingPath(rings) {
+    ctx.beginPath();
+    for (let r = 0; r < rings.length; r++) {
+      const ring = rings[r];
+      if (!ring || ring.length < 3) continue;
+      const p0 = screenGround(ring[0][0], ring[0][1]);
+      ctx.moveTo(p0.x, p0.y);
+      for (let i = 1; i < ring.length; i++) {
+        const p = screenGround(ring[i][0], ring[i][1]);
+        ctx.lineTo(p.x, p.y);
+      }
+      ctx.closePath();
+    }
+  }
+
+  function strokeLine(pts, width, color) {
+    if (pts.length < 2) return;
+    ctx.beginPath();
+    const p0 = screenGround(pts[0][0], pts[0][1]);
+    ctx.moveTo(p0.x, p0.y);
+    for (let i = 1; i < pts.length; i++) {
+      const p = screenGround(pts[i][0], pts[i][1]);
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+  }
+
+  function materials(b, pal) {
+    let mid = !night && b.color ? b.color : (b.height >= 42 ? pal.glass : b.height >= 18 ? pal.stone : pal.brick);
+    if (!night && !b.color) mid = shade(mid, 1 + ((Math.abs(b.id) % 5) - 2) * 0.04);
+    return {
+      mid: mid,
+      side: shade(mid, night ? 0.68 : 0.74),
+      roof: shade(mid, night ? 0.58 : 1.14)
+    };
+  }
+
+  function drawWindows(a, c, a2, c2, id) {
+    const len = Math.hypot(c.x - a.x, c.y - a.y);
+    const wall = Math.abs(a.y - a2.y);
+    if (len < 10 || wall < 14) return;
+    const cols = Math.max(1, Math.floor(len / 5));
+    const rows = Math.max(1, Math.floor(wall / 5));
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const n = (Math.abs(id) + col * 3 + row * 7) % 5;
+        if (n === 0) continue;
+        const u = (col + 0.5) / cols;
+        const v = (row + 0.55) / (rows + 0.3);
+        const x = (1 - u) * (1 - v) * a2.x + u * (1 - v) * c2.x + (1 - u) * v * a.x + u * v * c.x;
+        const y = (1 - u) * (1 - v) * a2.y + u * (1 - v) * c2.y + (1 - u) * v * a.y + u * v * c.y;
+        ctx.fillStyle = n === 1 ? NIGHT.windowHot : NIGHT.window;
+        ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+      }
+    }
+  }
+
+  function drawBuilding(b, pal) {
+    const baseLift = liftPx(b.minH);
+    const roofLift = Math.max(baseLift + 1, liftPx(b.height));
+    const base = [];
+    const roof = [];
+    for (let r = 0; r < b.rings.length; r++) {
+      const pts = b.rings[r].pts;
+      const ground = new Array(pts.length);
+      const top = new Array(pts.length);
+      for (let i = 0; i < pts.length; i++) {
+        const g = screenGround(pts[i][0], pts[i][1]);
+        ground[i] = { x: g.x, y: g.y - baseLift };
+        top[i] = { x: g.x, y: g.y - roofLift };
+      }
+      base.push(ground);
+      roof.push(top);
+    }
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const outer = base[0];
+    for (let i = 0; i < outer.length; i++) {
+      minX = Math.min(minX, outer[i].x);
+      maxX = Math.max(maxX, outer[i].x);
+      minY = Math.min(minY, roof[0][i].y);
+      maxY = Math.max(maxY, outer[i].y);
+    }
+    if (maxX < 0 || minX > bufW || maxY < 0 || minY > bufH) return;
+
+    const mat = materials(b, pal);
+    for (let r = 0; r < base.length; r++) {
+      if (b.rings[r].hole) continue;
+      const g = base[r];
+      const t = roof[r];
+      const n = g.length;
+      const count = n > 1 && g[0].x === g[n - 1].x && g[0].y === g[n - 1].y ? n - 1 : n;
+      if (count < 3) continue;
+      for (let i = 0; i < count; i++) {
+        const a = g[i];
+        const c = g[(i + 1) % count];
+        const dx = c.x - a.x;
+        const dy = c.y - a.y;
+        if (dx === 0 && dy === 0) continue;
+        if (-dx <= 0) continue;
+        const a2 = t[i];
+        const c2 = t[(i + 1) % count];
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+        ctx.lineTo(c2.x, c2.y);
+        ctx.lineTo(a2.x, a2.y);
+        ctx.closePath();
+        ctx.fillStyle = dy > 0 ? mat.side : mat.mid;
+        ctx.fill();
+        if (night) drawWindows(a, c, a2, c2, b.id + r);
+      }
+    }
+    ctx.beginPath();
+    for (let r = 0; r < roof.length; r++) {
+      const ring = roof[r];
+      if (ring.length < 3) continue;
+      ctx.moveTo(ring[0].x, ring[0].y);
+      for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i].x, ring[i].y);
+      ctx.closePath();
+    }
+    ctx.fillStyle = mat.roof;
+    ctx.fill("evenodd");
+  }
+
+  function collectedTiles() {
+    const z = chooseZ(scale);
+    const tiles = neededTiles();
+    const ready = [];
+    for (let i = 0; i < tiles.length; i++) {
+      const item = cache.get(tileKey(tiles[i]));
+      if (item && !item.error) ready.push(item);
+    }
+    return ready;
+  }
+
+  function draw() {
+    const pal = night ? NIGHT : DAY;
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = pal.fog;
+    ctx.fillRect(0, 0, bufW, bufH);
+    drawRingPath([BOUNDARY]);
+    ctx.fillStyle = pal.land;
+    ctx.fill();
+
+    const tiles = collectedTiles();
+    const bounds = viewBounds();
+    for (let pass = 0; pass < 2; pass++) {
+      const kind = pass === 0 ? "park" : "wood";
+      ctx.fillStyle = pass === 0 ? pal.park : pal.wood;
+      for (let t = 0; t < tiles.length; t++) {
+        const greens = tiles[t].greens;
+        for (let i = 0; i < greens.length; i++) {
+          if (greens[i].kind !== kind) continue;
+          if (!hitsBox(ringBox(greens[i].rings[0]), bounds)) continue;
+          if (!touchesCity(greens[i].rings[0])) continue;
+          drawRingPath(greens[i].rings);
+          ctx.fill("evenodd");
+        }
+      }
+    }
+    ctx.fillStyle = pal.water;
+    for (let t = 0; t < tiles.length; t++) {
+      const water = tiles[t].water;
+      for (let i = 0; i < water.length; i++) {
+        if (!hitsBox(ringBox(water[i][0]), bounds)) continue;
+        drawRingPath(water[i]);
+        ctx.fill("evenodd");
+      }
+      const ways = tiles[t].waterways;
+      for (let i = 0; i < ways.length; i++) {
+        if (ways[i].cls !== "river" && !touchesCity(ways[i].pts)) continue;
+        const metres = ways[i].cls === "river" ? 14 : ways[i].cls === "canal" ? 7 : 3;
+        strokeLine(ways[i].pts, Math.max(1, metres * pxPerMetre()), pal.water);
+      }
+    }
+    for (let t = 0; t < tiles.length; t++) {
+      const roads = tiles[t].roads;
+      for (let i = 0; i < roads.length; i++) {
+        const road = roads[i];
+        if (!touchesCity(road.pts)) continue;
+        const main = road.cls === "motorway" || road.cls === "trunk" || road.cls === "primary";
+        const color = road.cls === "path" ? pal.path : main ? pal.roadMain : pal.road;
+        strokeLine(road.pts, Math.max(1, road.metres * pxPerMetre()), color);
+      }
+    }
+
+    const buildings = [];
+    for (let t = 0; t < tiles.length; t++) {
+      const list = tiles[t].buildings;
+      for (let i = 0; i < list.length; i++) {
+        if (hitsBox(list[i], bounds)) buildings.push(list[i]);
+      }
+    }
+    buildings.sort(function (a, b) { return b.minLat - a.minLat; });
+    for (let i = 0; i < buildings.length; i++) drawBuilding(buildings[i], pal);
+  }
+
+  function requestRender() {
+    if (raf) return;
+    raf = requestAnimationFrame(function () {
+      raf = 0;
+      draw();
+    });
+  }
+
+  function screenToMap(cssX, cssY) {
+    return {
+      x: cam.x + (cssX / PIXEL - bufW / 2) / scale,
+      y: cam.y + (cssY / PIXEL - bufH / 2) / scale
+    };
+  }
+
+  function zoomAbout(cssX, cssY, factor) {
+    const before = screenToMap(cssX, cssY);
+    scale = clampScale(scale * factor);
+    const after = screenToMap(cssX, cssY);
+    cam.x += before.x - after.x;
+    cam.y += before.y - after.y;
+    clampCam();
+  }
+
+  function localPoint(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  function resize() {
+    bufW = Math.max(2, Math.round(window.innerWidth / PIXEL));
+    bufH = Math.max(2, Math.round(window.innerHeight / PIXEL));
+    canvas.width = bufW;
+    canvas.height = bufH;
+    scale = clampScale(scale);
+    clampCam();
+    updateTiles();
+    requestRender();
+  }
+
+  function frameAll() {
+    const p = toMap((BBOX.west + BBOX.east) / 2, (BBOX.south + BBOX.north) / 2, 0);
+    cam.x = p.x;
+    cam.y = p.y;
+    scale = limits().fit;
+    clampCam();
+    writeHashNow();
+    updateTiles();
+    requestRender();
+  }
+
+  function bind() {
+    canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    canvas.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      pointers.set(e.pointerId, localPoint(e));
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
+      if (pointers.size >= 2) {
+        drag = null;
+        const pts = Array.from(pointers.values());
+        pinch = {
+          dist: Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)),
+          scale: scale,
+          camX: cam.x,
+          camY: cam.y,
+          mid: { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+        };
+        return;
+      }
+      const p = localPoint(e);
+      drag = { x: p.x, y: p.y, camX: cam.x, camY: cam.y, scale: scale };
+      canvas.classList.add("dragging");
+    });
+    canvas.addEventListener("pointermove", function (e) {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, localPoint(e));
+      if (pointers.size >= 2 && pinch) {
+        const pts = Array.from(pointers.values());
+        const dist = Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        scale = clampScale(pinch.scale * (dist / pinch.dist));
+        const ground = {
+          x: pinch.camX + (pinch.mid.x / PIXEL - bufW / 2) / pinch.scale,
+          y: pinch.camY + (pinch.mid.y / PIXEL - bufH / 2) / pinch.scale
+        };
+        cam.x = ground.x - (mid.x / PIXEL - bufW / 2) / scale;
+        cam.y = ground.y - (mid.y / PIXEL - bufH / 2) / scale;
+        clampCam();
+        scheduleHash();
+        updateTiles();
+        requestRender();
+        return;
+      }
+      if (!drag) return;
+      const p = localPoint(e);
+      cam.x = drag.camX - (p.x - drag.x) / PIXEL / drag.scale;
+      cam.y = drag.camY - (p.y - drag.y) / PIXEL / drag.scale;
+      clampCam();
+      scheduleHash();
+      updateTiles();
+      requestRender();
+    });
+    function endPointer(e) {
+      pointers.delete(e.pointerId);
+      if (pointers.size === 1) {
+        const p = Array.from(pointers.values())[0];
+        drag = { x: p.x, y: p.y, camX: cam.x, camY: cam.y, scale: scale };
+        pinch = null;
+        return;
+      }
+      drag = null;
+      pinch = null;
+      canvas.classList.remove("dragging");
+      writeHashNow();
+    }
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointercancel", endPointer);
+    window.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      const p = localPoint(e);
+      const unit = e.deltaMode === 1 ? 0.03 : 0.00115;
+      zoomAbout(p.x, p.y, Math.exp(-e.deltaY * unit));
+      scheduleHash();
+      updateTiles();
+      requestRender();
+    }, { passive: false });
+    nightBtn.addEventListener("click", function () {
+      night = !night;
+      document.body.classList.toggle("night", night);
+      nightBtn.textContent = night ? "Day" : "Night";
+      nightBtn.setAttribute("aria-pressed", night ? "true" : "false");
+      requestRender();
+    });
+    document.getElementById("whole").addEventListener("click", frameAll);
+    window.addEventListener("hashchange", function () {
+      const next = readHash();
+      if (!next) return;
+      setView(next.lat, next.lon, next.scale);
+      updateTiles();
+      requestRender();
+    });
+    window.addEventListener("resize", resize);
+  }
+
+  function boot() {
+    bind();
+    resize();
+    const hash = readHash();
+    if (hash) setView(hash.lat, hash.lon, hash.scale);
+    else setView(START.lat, START.lon, START.scale);
+    writeHashNow();
+    requestRender();
+    fetch(TILEJSON).then(function (res) {
+      if (!res.ok) throw new Error(String(res.status));
+      return res.json();
+    }).then(function (tj) {
+      template = tj.tiles && tj.tiles[0];
+      if (!template) throw new Error("tiles");
+      updateTiles();
+    }).catch(function () {
+      statusEl.textContent = "The map data did not load.";
+    });
+  }
+
+  boot();
+})();
+  </script>
+</body>
+</html>

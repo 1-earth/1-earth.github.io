@@ -6,6 +6,7 @@
     <title>Recent Music — George Symonds</title>
     <link rel="icon" type="image/png" href="Portfolio/static/img/GSICON.png">
     <link rel="stylesheet" href="Portfolio/portfolio.css">
+    <link rel="preload" href="Portfolio/static/MMICANVAS.mp4" as="video" type="video/mp4">
     <link rel="canonical" href="https://www.1-earth.world/MUSIC.html">
     <meta name="description" content="Stream recent music by George Symonds, including Me Myself &amp; I and 7 Days, on Spotify, Apple Music, and Deezer.">
     <meta name="author" content="George Symonds">
@@ -73,6 +74,18 @@
             position: fixed;
             inset: 0;
             z-index: 0;
+            pointer-events: none;
+            opacity: 0;
+            visibility: hidden;
+        }
+
+        .video-background.is-active {
+            opacity: 1;
+            visibility: visible;
+            z-index: 1;
+        }
+
+        .video-background video {
             width: 100%;
             height: 100%;
             object-fit: cover;
@@ -378,9 +391,12 @@
     </style>
 </head>
 <body>
-    <video class="video-background" autoplay muted loop playsinline preload="auto" aria-hidden="true" tabindex="-1">
-        <source src="Portfolio/static/7DAYSCANVAS.mp4" type="video/mp4">
-    </video>
+    <div class="video-background is-active" data-bg="0">
+        <video src="Portfolio/static/MMICANVAS.mp4" autoplay muted loop playsinline preload="auto" fetchpriority="high" aria-hidden="true" tabindex="-1"></video>
+    </div>
+    <div class="video-background" data-bg="1">
+        <video data-src="Portfolio/static/7DAYSCANVAS.mp4" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+    </div>
     <div class="video-overlay" aria-hidden="true"></div>
 
     <main class="music-page">
@@ -603,10 +619,69 @@
                 }, 520);
             }
 
+            var bgLayers = document.querySelectorAll('.video-background');
+            var activeBg = 0;
+            var bgToken = 0;
+
+            function layerVideo(layer) {
+                return layer.querySelector('video');
+            }
+
+            function ensureVideo(video) {
+                var pending = video.getAttribute('data-src');
+                if (!pending || video.getAttribute('src')) return;
+                video.preload = 'auto';
+                video.src = pending;
+                video.load();
+            }
+
+            function showBackground(songIndex) {
+                var nextLayer = null;
+                for (var i = 0; i < bgLayers.length; i += 1) {
+                    if (Number(bgLayers[i].getAttribute('data-bg')) === songIndex) nextLayer = bgLayers[i];
+                }
+                if (!nextLayer || (songIndex === activeBg && nextLayer.classList.contains('is-active'))) return;
+                var next = layerVideo(nextLayer);
+                ensureVideo(next);
+                var token = ++bgToken;
+                function activate() {
+                    if (token !== bgToken) return;
+                    activeBg = songIndex;
+                    for (var i = 0; i < bgLayers.length; i += 1) {
+                        var layer = bgLayers[i];
+                        var on = layer === nextLayer;
+                        layer.classList.toggle('is-active', on);
+                        if (!on) layerVideo(layer).pause();
+                    }
+                    var playPromise = next.play();
+                    if (playPromise && playPromise.catch) playPromise.catch(function () {});
+                }
+                if (next.readyState >= 2) activate();
+                else next.addEventListener('loadeddata', activate, { once: true });
+            }
+
+            function preloadBackgrounds() {
+                for (var i = 0; i < bgLayers.length; i += 1) ensureVideo(layerVideo(bgLayers[i]));
+            }
+
+            function schedulePreload() {
+                var run = function () {
+                    if (window.requestIdleCallback) window.requestIdleCallback(preloadBackgrounds, { timeout: 1200 });
+                    else window.setTimeout(preloadBackgrounds, 300);
+                };
+                var lead = layerVideo(bgLayers[0]);
+                if (lead && lead.readyState >= 3) run();
+                else if (lead) lead.addEventListener('canplay', run, { once: true });
+                else run();
+            }
+
+            schedulePreload();
+
             function go(delta) {
                 if (animating || !delta) return;
                 index += delta;
                 pauseInactive();
+                showBackground(logicalIndex());
                 place(true);
             }
 

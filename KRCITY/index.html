@@ -8686,6 +8686,46 @@
       return type >= 2 && type <= 4;
     }
 
+    function isUnderBridgeWorldAt(x, y) {
+      return tileIsBridge(tileTypeAtWorld(x, y));
+    }
+
+    // Target is swimming on a bridge cell (over-fire ignores these).
+    function isUnderBridgeSwimmerEntity(ent) {
+      if (!ent) return false;
+      const swimming = ent.mode === 'swimming' || !!ent.swimming;
+      if (!swimming) return false;
+      return isUnderBridgeWorldAt(ent.x, ent.y);
+    }
+
+    // Under-fire: abutment gates + can't punch out onto approach roads.
+    function bulletHitsBridgeUnderSolid(x, y, radius) {
+      if (hitsBridgeSwimGate(x, y, radius != null ? radius : 4)) return true;
+      const t = tileTypeAtWorld(x, y);
+      if (tileIsRoad(t) && !tileIsBridge(t)) return true;
+      return false;
+    }
+
+    function spawnBridgeSoffitImpact(x, y, travelAngle) {
+      spawnBulletImpact(x, y, travelAngle);
+      // Extra upward sparks / drips for under-arch ricochet.
+      const inward = travelAngle + Math.PI;
+      for (let i = 0; i < 3 && bulletImpacts.length < COMBAT.impactMax; i++) {
+        const a = inward + (Math.random() - 0.5) * 0.9;
+        const s = 0.5 + Math.random() * 1.2;
+        bulletImpacts.push({
+          x, y,
+          z: 10 + Math.random() * 6,
+          vx: Math.cos(a) * s * 0.35,
+          vy: Math.sin(a) * s * 0.35,
+          vz: 1.2 + Math.random() * 1.6,
+          life: 10 + Math.floor(Math.random() * 8),
+          maxLife: 18
+        });
+      }
+      spawnBridgeDrips(x, y);
+    }
+
     function spawnGunSmoke(x, y, angle) {
       const back = angle + Math.PI;
       for (let i = 0; i < 3 && gunSmoke.length < COMBAT.gunSmokeMax; i++) {
@@ -8806,7 +8846,7 @@
       }
     }
 
-    function fireBullet(owner, x, y, angle, speed, shooterId = net.localId, muzzleReady = false) {
+    function fireBullet(owner, x, y, angle, speed, shooterId = net.localId, muzzleReady = false, underBridgeOpt) {
       const vx = Math.cos(angle) * speed;
       const vy = Math.sin(angle) * speed;
       let isMountedShooter = isMountedVehicle();
@@ -8815,6 +8855,20 @@
         isMountedShooter = !!(rp && (rp.mode === 'driving' || rp.mode === 'biking'));
       }
       const nose = muzzleReady ? 4 : (owner === 'player' ? (isMountedShooter ? 10 : 10) : 10);
+      // Tunnel fire only while swimming under a bridge — deck/road shots fly over.
+      let underBridge = false;
+      if (underBridgeOpt != null) {
+        underBridge = !!underBridgeOpt;
+      } else if (isUnderBridgeWorldAt(x, y)) {
+        if (owner === 'player') {
+          if (!shooterId || shooterId === net.localId) {
+            underBridge = player.mode === 'swimming';
+          } else {
+            const rp = net.players.get(shooterId);
+            underBridge = !!(rp && rp.mode === 'swimming');
+          }
+        }
+      }
       bullets.push({
         owner,
         shooterId: owner === 'player' ? shooterId : null,
@@ -8823,7 +8877,8 @@
         vx,
         vy,
         life: owner === 'player' ? COMBAT.playerBulletLife : COMBAT.bulletLife,
-        radius: COMBAT.bulletRadius
+        radius: COMBAT.bulletRadius,
+        underBridge: underBridge
       });
       const muzzleDist = muzzleReady
         ? 0
@@ -9284,7 +9339,16 @@
         pedestrian.shootCooldown <= 0 &&
         isOnPlayableMap(pedestrian.x, pedestrian.y)
       ) {
-        fireBullet('police', pedestrian.x, pedestrian.y, pedestrian.angle, COMBAT.bulletSpeed * 0.92, null);
+        fireBullet(
+          'police',
+          pedestrian.x,
+          pedestrian.y,
+          pedestrian.angle,
+          COMBAT.bulletSpeed * 0.92,
+          null,
+          false,
+          !!(pedestrian.swimming && isUnderBridgeWorldAt(pedestrian.x, pedestrian.y))
+        );
         pedestrian.shootCooldown = WANTED.policeShootInterval;
       }
       return false;
@@ -9359,10 +9423,17 @@
         bullet.life--;
 
         let hit = false;
-        const hitSolid = bulletHitsSolid(bullet.x, bullet.y);
-        if (bullet.life <= 0 || hitSolid || !isOnPlayableMap(bullet.x, bullet.y)) {
-          if (hitSolid) {
-            spawnBulletImpact(bullet.x, bullet.y, Math.atan2(bullet.vy, bullet.vx));
+        const travelAng = Math.atan2(bullet.vy, bullet.vx);
+        let hitSolid = bulletHitsSolid(bullet.x, bullet.y);
+        let hitBridgeUnder = false;
+        if (!hitSolid && bullet.underBridge) {
+          hitBridgeUnder = bulletHitsBridgeUnderSolid(bullet.x, bullet.y, bullet.radius);
+        }
+        if (bullet.life <= 0 || hitSolid || hitBridgeUnder || !isOnPlayableMap(bullet.x, bullet.y)) {
+          if (hitBridgeUnder) {
+            spawnBridgeSoffitImpact(bullet.x, bullet.y, travelAng);
+          } else if (hitSolid) {
+            spawnBulletImpact(bullet.x, bullet.y, travelAng);
           }
           hit = true;
         }
@@ -9371,6 +9442,8 @@
           const shooterId = bullet.shooterId || net.localId;
           for (let p = 0; p < pedestrians.length; p++) {
             const ped = pedestrians[p];
+            // Over-fire skips anyone swimming under a bridge.
+            if (!bullet.underBridge && isUnderBridgeSwimmerEntity(ped)) continue;
             if (Math.hypot(ped.x - bullet.x, ped.y - bullet.y) <= bullet.radius + ped.radius + 3) {
               applyBulletHit(bullet, 'ped', ped);
               hit = true;
@@ -9381,25 +9454,33 @@
             for (let v = 0; v < vehicles.length; v++) {
               const vehicle = vehicles[v];
               if (vehicle.dead || isVehicleDrivenBy(vehicle, shooterId)) continue;
-              if (Math.hypot(vehicle.x - bullet.x, vehicle.y - bullet.y) <=
-                  bullet.radius + (vehicle.radius || 17) * 0.9) {
-                applyBulletHit(bullet, 'car', vehicle);
+              if (Math.hypot(vehicle.x - bullet.x, vehicle.y - bullet.y) >
+                  bullet.radius + (vehicle.radius || 17) * 0.9) continue;
+              // Under-fire can't hit deck traffic — soffit catches the round.
+              if (bullet.underBridge) {
+                spawnBridgeSoffitImpact(bullet.x, bullet.y, travelAng);
                 hit = true;
                 break;
               }
+              applyBulletHit(bullet, 'car', vehicle);
+              hit = true;
+              break;
             }
           }
           if (!hit && net.role === 'host') {
             if (shooterId !== net.localId && !wasted && player.mode !== 'driving') {
-              const pRad = player.radius + 3;
-              if (Math.hypot(player.x - bullet.x, player.y - bullet.y) <= bullet.radius + pRad) {
-                applyBulletHit(bullet, 'localPlayer', null);
-                hit = true;
+              if (bullet.underBridge || !isUnderBridgeSwimmerEntity(player)) {
+                const pRad = player.radius + 3;
+                if (Math.hypot(player.x - bullet.x, player.y - bullet.y) <= bullet.radius + pRad) {
+                  applyBulletHit(bullet, 'localPlayer', null);
+                  hit = true;
+                }
               }
             }
             if (!hit) {
               for (const rp of net.players.values()) {
                 if (rp.id === shooterId || rp.wasted || rp.mode === 'driving') continue;
+                if (!bullet.underBridge && isUnderBridgeSwimmerEntity(rp)) continue;
                 if (Math.hypot(rp.x - bullet.x, rp.y - bullet.y) <= bullet.radius + player.radius + 3) {
                   applyBulletHit(bullet, 'remotePlayer', rp);
                   hit = true;
@@ -9412,20 +9493,37 @@
 
         if (!hit && bullet.owner === 'police') {
           if (!wasted) {
-            const playerRad = player.mode === 'driving'
-              ? (player.driveRadius || 10)
-              : player.radius;
-            if (Math.hypot(player.x - bullet.x, player.y - bullet.y) <= bullet.radius + playerRad) {
-              applyBulletHit(bullet, 'player', null);
-              hit = true;
+            const skipUnder = !bullet.underBridge && isUnderBridgeSwimmerEntity(player);
+            if (!skipUnder) {
+              const playerRad = player.mode === 'driving'
+                ? (player.driveRadius || 10)
+                : player.radius;
+              if (Math.hypot(player.x - bullet.x, player.y - bullet.y) <= bullet.radius + playerRad) {
+                applyBulletHit(bullet, 'player', null);
+                hit = true;
+              }
             }
           }
           if (!hit && net.role === 'host') {
             for (const rp of net.players.values()) {
               if (rp.wasted) continue;
+              if (!bullet.underBridge && isUnderBridgeSwimmerEntity(rp)) continue;
               const rpRad = rp.mode === 'driving' ? 13 : player.radius;
               if (Math.hypot(rp.x - bullet.x, rp.y - bullet.y) <= bullet.radius + rpRad) {
                 applyBulletHit(bullet, 'remotePlayer', rp);
+                hit = true;
+                break;
+              }
+            }
+          }
+          // Police under-fire also can't punch through the deck into cars.
+          if (!hit && bullet.underBridge) {
+            for (let v = 0; v < vehicles.length; v++) {
+              const vehicle = vehicles[v];
+              if (vehicle.dead) continue;
+              if (Math.hypot(vehicle.x - bullet.x, vehicle.y - bullet.y) <=
+                  bullet.radius + (vehicle.radius || 17) * 0.9) {
+                spawnBridgeSoffitImpact(bullet.x, bullet.y, travelAng);
                 hit = true;
                 break;
               }
@@ -16142,7 +16240,8 @@
           netRound1(b.y),
           netRound1(b.vx),
           netRound1(b.vy),
-          b.owner === 'police' ? 1 : 0
+          b.owner === 'police' ? 1 : 0,
+          b.underBridge ? 1 : 0
         ]);
       }
 
@@ -16419,12 +16518,13 @@
       if (Array.isArray(snap.b)) {
         bullets.length = 0;
         for (let i = 0; i < snap.b.length; i++) {
-          const [x, y, vx, vy, ownerCode] = snap.b[i];
+          const [x, y, vx, vy, ownerCode, underCode] = snap.b[i];
           bullets.push({
             owner: ownerCode === 1 ? 'police' : 'player',
             x, y, vx, vy,
             life: 24,
-            radius: COMBAT.bulletRadius
+            radius: COMBAT.bulletRadius,
+            underBridge: !!underCode
           });
         }
       }
@@ -16978,9 +17078,15 @@
         b.x += b.vx;
         b.y += b.vy;
         b.life--;
-        const hitSolid = bulletHitsSolid(b.x, b.y);
-        if (b.life <= 0 || hitSolid || !isOnPlayableMap(b.x, b.y)) {
-          if (hitSolid) spawnBulletImpact(b.x, b.y, Math.atan2(b.vy, b.vx));
+        const travelAng = Math.atan2(b.vy, b.vx);
+        let hitSolid = bulletHitsSolid(b.x, b.y);
+        let hitBridgeUnder = false;
+        if (!hitSolid && b.underBridge) {
+          hitBridgeUnder = bulletHitsBridgeUnderSolid(b.x, b.y, b.radius);
+        }
+        if (b.life <= 0 || hitSolid || hitBridgeUnder || !isOnPlayableMap(b.x, b.y)) {
+          if (hitBridgeUnder) spawnBridgeSoffitImpact(b.x, b.y, travelAng);
+          else if (hitSolid) spawnBulletImpact(b.x, b.y, travelAng);
           bullets.splice(i, 1);
         }
       }
