@@ -19,12 +19,21 @@
       display: block;
       width: 100vw;
       height: 100vh;
+      image-rendering: -moz-crisp-edges;
       image-rendering: pixelated;
-      image-rendering: crisp-edges;
       touch-action: none;
       cursor: grab;
     }
     canvas.dragging { cursor: grabbing; }
+    #street {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      width: 100vw;
+      height: 100vh;
+    }
+    #street[hidden] { display: none; }
     #hud {
       position: absolute;
       top: 14px;
@@ -341,6 +350,7 @@
 </head>
 <body>
   <canvas id="map" aria-label="KR CITY on an isometric map of Greater London. WASD to move, arrows to shoot, drag to look around."></canvas>
+  <canvas id="street" hidden aria-hidden="true"></canvas>
   <div id="hurt" aria-hidden="true"><i id="hurt-n"></i><i id="hurt-e"></i><i id="hurt-s"></i><i id="hurt-w"></i></div>
   <div id="hud">
     <h1>KR CITY</h1>
@@ -428,8 +438,16 @@
   const MARGIN = 0.03;
   const ORIGIN = { lon: -0.08818, lat: 51.48932 };
   const START = { lat: 51.506, lon: -0.0875, scale: 0.75 };
-  const MAX_SCALE = 3;
-  const PIXEL = 2;
+  const MAX_SCALE = 8;
+  const PITCH_FROM = 3;
+  let PIXEL = 2;
+  let qCrowd = 0;
+  let qSpan = 0;
+  let qFrames = 0;
+  const SUN_LEN = Math.hypot(0.78, 0.62, 0.85);
+  const SUN_E = -0.78 / SUN_LEN;
+  const SUN_N = 0.62 / SUN_LEN;
+  const SUN_H = 0.85 / SUN_LEN;
   const R = 6371008.8;
   const RAD = Math.PI / 180;
   const K = 2;
@@ -457,7 +475,19 @@
   };
 
   const canvas = document.getElementById("map");
-  const ctx = canvas.getContext("2d");
+  const streetCanvas = document.getElementById("street");
+  let ctx = canvas.getContext("2d", { alpha: false });
+  const cityCanvas = document.createElement("canvas");
+  const cityCtx = cityCanvas.getContext("2d", { alpha: false });
+  let streetGL = null;
+  let street = null;
+  let streetDead = false;
+  let streetFail = "";
+  let bakedCam = null;
+  let cityStamp = "";
+  let cityFronts = [];
+  let tileGen = 0;
+  let frameCam = null;
   const statusEl = document.getElementById("status");
   const nightBtn = document.getElementById("night");
   const text = new TextDecoder("utf-8");
@@ -505,6 +535,54 @@
     return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
   }
 
+  function mixHex(a, b, t) {
+    const A = parseInt(a.slice(1), 16);
+    const B = parseInt(b.slice(1), 16);
+    const ch = (shift) => {
+      const av = (A >> shift) & 255;
+      const bv = (B >> shift) & 255;
+      return Math.max(0, Math.min(255, Math.round(av + (bv - av) * t)));
+    };
+    return "#" + ((1 << 24) + (ch(16) << 16) + (ch(8) << 8) + ch(0)).toString(16).slice(1);
+  }
+
+  function fogHex() {
+    return night ? NIGHT.fog : DAY.fog;
+  }
+
+  function isMainRoad(cls) {
+    return cls === "motorway" || cls === "trunk" || cls === "primary";
+  }
+
+  function cityWide() {
+    return scale < 0.22;
+  }
+
+  function distFade(hex, e, n) {
+    const across = Math.max(bufW, bufH) * PIXEL / (K * Math.SQRT2 * Math.max(scale, 0.02));
+    const reach = across * 0.5;
+    const near = Math.max(80, reach * 0.45);
+    const far = Math.max(near + 160, Math.max(360, reach * 1.35));
+    const d = Math.hypot(e - player.e, n - player.n);
+    const t = Math.max(0, Math.min(1, (d - near) / (far - near)));
+    return mixHex(hex, fogHex(), t * t);
+  }
+
+  function sunTones(hex) {
+    return {
+      edge: shade(hex, night ? 0.48 : 0.55),
+      mid: hex,
+      lit: shade(hex, night ? 1.16 : 1.26)
+    };
+  }
+
+  function toneOf(hex, nd) {
+    const tones = sunTones(hex);
+    if (nd > 0.42) return tones.lit;
+    if (nd > 0.05) return tones.mid;
+    return tones.edge;
+  }
+
   function parseColour(value) {
     if (!value || typeof value !== "string") return null;
     const c = value.trim().toLowerCase();
@@ -512,6 +590,20 @@
     if (/^#[0-9a-f]{3}$/.test(c)) return "#" + c.slice(1).split("").map((ch) => ch + ch).join("");
     if (/^#[0-9a-f]{6}$/.test(c)) return c;
     return null;
+  }
+
+  function streetBlend() {
+    const t = Math.min(1, Math.max(0, (scale - PITCH_FROM) / (MAX_SCALE - PITCH_FROM)));
+    return t * t * (3 - 2 * t);
+  }
+
+  function streetOn() {
+    if (streetDead || scale <= PITCH_FROM || (glance && !glance.back)) return false;
+    return !!ensureStreet();
+  }
+
+  function sharp(context) {
+    context.imageSmoothingEnabled = false;
   }
 
   function rawProject(e, n) {
@@ -528,16 +620,26 @@
     return { e: (p + q) * SIN45, n: (p - q) * SIN45 };
   }
 
-  function projectMetres(e, n) {
+  function syncCamera() {
+    if (frameCam && frameCam.yaw === camYaw && frameCam.pe === player.e && frameCam.pn === player.n) return frameCam;
     const turn = Math.PI / 2 - camYaw;
     const c = Math.cos(turn);
     const s = Math.sin(turn);
-    const de = e - player.e;
-    const dn = n - player.n;
-    const spun = rawProject(de * c - dn * s, de * s + dn * c);
-    const zero = rawProject(0, 0);
     const base = rawProject(player.e, player.n);
-    return { x: base.x + spun.x - zero.x, y: base.y + spun.y - zero.y };
+    const zero = rawProject(0, 0);
+    frameCam = {
+      yaw: camYaw, pe: player.e, pn: player.n,
+      c: c, s: s, ox: base.x - zero.x, oy: base.y - zero.y
+    };
+    return frameCam;
+  }
+
+  function projectMetres(e, n) {
+    const f = syncCamera();
+    const de = e - f.pe;
+    const dn = n - f.pn;
+    const spun = rawProject(de * f.c - dn * f.s, de * f.s + dn * f.c);
+    return { x: f.ox + spun.x, y: f.oy + spun.y };
   }
 
   function toMap(lon, lat, h) {
@@ -670,7 +772,7 @@
   }
 
   function viewBounds() {
-    const pad = 900;
+    const pad = scale > PITCH_FROM && !(glance && !glance.back) ? 1400 : 380;
     const hw = (bufW * PIXEL) / scale / 2 + pad;
     const hh = (bufH * PIXEL) / scale / 2 + pad;
     const corners = [
@@ -718,9 +820,18 @@
   function tileKey(t) { return t.z + "/" + t.x + "/" + t.y; }
 
   function remember(key, value) {
-    if (cache.has(key)) cache.delete(key);
+    if (cache.has(key)) {
+      dropGl(cache.get(key));
+      cache.delete(key);
+    }
+    if (value) value.tileKey = key;
     cache.set(key, value);
-    while (cache.size > 72) cache.delete(cache.keys().next().value);
+    while (cache.size > 72) {
+      const oldKey = cache.keys().next().value;
+      dropGl(cache.get(oldKey));
+      cache.delete(oldKey);
+    }
+    tileGen++;
   }
 
   function pump() {
@@ -1126,6 +1237,7 @@
           out.roads.push({
             cls: props.class || "minor",
             metres: roadMetres(props.class),
+            bridge: props.brunnel === "bridge",
             pts: toLonLatRing(parts[i], tile, extent)
           });
         }
@@ -1208,8 +1320,8 @@
     }
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "miter";
     ctx.stroke();
   }
 
@@ -1293,14 +1405,22 @@
     ctx.fillRect(x - 1, y - 8, 3, 2);
   }
 
-  function materials(b, pal) {
+  function buildingHex(b, pal) {
     let mid = !night && b.color ? b.color : (b.height >= 42 ? pal.glass : b.height >= 18 ? pal.stone : pal.brick);
     if (!night && !b.color) mid = shade(mid, 1 + ((Math.abs(b.id) % 5) - 2) * 0.04);
     if (!night) mid = warmHex(mid);
+    return mid;
+  }
+
+  function materials(b, pal) {
+    const mid = buildingHex(b, pal);
+    const tones = sunTones(mid);
+    const cen = toEN((b.minLon + b.maxLon) / 2, (b.minLat + b.maxLat) / 2);
     return {
-      mid: mid,
-      side: shade(mid, night ? 0.68 : 0.66),
-      roof: shade(mid, night ? 0.58 : 1.08)
+      edge: distFade(tones.edge, cen.e, cen.n),
+      mid: distFade(tones.mid, cen.e, cen.n),
+      lit: distFade(tones.lit, cen.e, cen.n),
+      roof: distFade(tones.lit, cen.e, cen.n)
     };
   }
 
@@ -1314,7 +1434,9 @@
   function drawFacade(a, c, a2, c2, b, sideDark) {
     const len = Math.hypot(c.x - a.x, c.y - a.y);
     const wall = Math.abs(a.y - a2.y);
-    if (len < 8 || wall < 10 || scale < 0.5) return;
+    const phone = document.body.classList.contains("pad");
+    if (scale < 0.85) return;
+    if (len < (phone ? 14 : 8) || wall < (phone ? 18 : 10)) return;
     const kind = b.height >= 42 ? "glass" : b.height >= 18 ? "stone" : "brick";
     const metresW = len / pxPerMetre();
     const metresH = Math.max(3, b.height - (b.minH || 0));
@@ -1323,7 +1445,7 @@
       const courses = Math.max(1, Math.floor(metresH / 1.2));
       ctx.strokeStyle = sideDark ? "rgba(48,28,20,0.45)" : "rgba(120,64,40,0.35)";
       ctx.lineWidth = 1;
-      const rows = Math.min(courses, 14);
+      const rows = Math.min(courses, phone ? 6 : 14);
       for (let row = 1; row < rows; row++) {
         const p0 = wallPoint(a, c, a2, c2, 0.05, row / rows);
         const p1 = wallPoint(a, c, a2, c2, 0.95, row / rows);
@@ -1337,8 +1459,9 @@
     let rowM = kind === "glass" ? 2.6 : kind === "stone" ? 3.2 : 3.6;
     let cols = Math.max(1, Math.min(Math.floor(metresW / colM), Math.floor(len / 4)));
     let rows = Math.max(1, Math.min(Math.floor(metresH / rowM), Math.floor(wall / 4)));
-    if (cols * rows > 360) {
-      const cut = Math.sqrt(360 / (cols * rows));
+    const cap = phone ? 90 : 360;
+    if (cols * rows > cap) {
+      const cut = Math.sqrt(cap / (cols * rows));
       cols = Math.max(1, Math.floor(cols * cut));
       rows = Math.max(1, Math.floor(rows * cut));
     }
@@ -1459,15 +1582,22 @@
         if (-dx <= 0) continue;
         const a2 = t[i];
         const c2 = t[(i + 1) % count];
+        const pts = b.rings[r].pts;
+        const pA = toEN(pts[i][0], pts[i][1]);
+        const pB = toEN(pts[(i + 1) % count][0], pts[(i + 1) % count][1]);
+        const de = pB.e - pA.e;
+        const dn = pB.n - pA.n;
+        const elen = Math.hypot(de, dn) || 1;
+        const nd = (dn / elen) * SUN_E + (-de / elen) * SUN_N;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(c.x, c.y);
         ctx.lineTo(c2.x, c2.y);
         ctx.lineTo(a2.x, a2.y);
         ctx.closePath();
-        ctx.fillStyle = dy > 0 ? mat.side : mat.mid;
+        ctx.fillStyle = nd > 0.42 ? mat.lit : nd > 0.05 ? mat.mid : mat.edge;
         ctx.fill();
-        drawFacade(a, c, a2, c2, b, dy > 0);
+        drawFacade(a, c, a2, c2, b, nd <= 0.05);
       }
     }
     ctx.globalAlpha = 1 - fade * 0.65;
@@ -1485,13 +1615,15 @@
       ctx.strokeStyle = shade(mat.roof, night ? 0.72 : 0.8);
       ctx.lineWidth = 1;
       ctx.stroke();
-      const outer = b.rings[0] && b.rings[0].pts;
-      const holes = [];
-      for (let r = 1; r < b.rings.length; r++) holes.push(b.rings[r].pts);
-      sprinkle(outer, holes, 5, 28, function (x, y) {
-        ctx.fillStyle = shade(mat.roof, 0.86);
-        ctx.fillRect(x, y - roofLift, 2, 1);
-      });
+      if (scale >= 1.1 && !document.body.classList.contains("pad")) {
+        const outer = b.rings[0] && b.rings[0].pts;
+        const holes = [];
+        for (let r = 1; r < b.rings.length; r++) holes.push(b.rings[r].pts);
+        sprinkle(outer, holes, 5, 28, function (x, y) {
+          ctx.fillStyle = shade(mat.roof, 0.86);
+          ctx.fillRect(x, y - roofLift, 2, 1);
+        });
+      }
     }
     if (fade > 0.02) {
       ctx.globalAlpha = Math.min(1, 0.25 + fade * 0.55);
@@ -1517,6 +1649,68 @@
     ["radio2.mp3", "RADIO 2"]
   ];
   const COATS = ["#c4553a", "#3d6a9a", "#d8d2c6", "#2c2c2c", "#c9a24a", "#3d6b45", "#6a4a78", "#8a6238"];
+  /* Fleet. Lengths are metres. top / accel / cruise are metres per second. weight is how often a body is spawned. */
+  const CAR = {
+    crash: 16,
+    reverse: 8,
+    drag: 0.55,
+    steer: 1.8,
+    glass: "#1a242c",
+    tyre: "#241e1a",
+    tail: "#d24a3a",
+    head: "#ffe1a8",
+    hatch: {
+      len: 3.8, wid: 1.72, body: 0.82,
+      cabin: -0.46, cabinLen: 1.7, cabinWid: 1.46, cabinH: 0.62,
+      wheelR: 0.34,
+      top: 26, accel: 16, turn: 1,
+      cruiseLo: 9, cruiseHi: 12,
+      hp: 80, weight: 58
+    },
+    sports: {
+      len: 5.05, wid: 1.88, body: 0.52,
+      cabin: 0.02, cabinLen: 1.45, cabinWid: 1.5, cabinH: 0.38,
+      wheelR: 0.36,
+      top: 34, accel: 22, turn: 1.15,
+      cruiseLo: 13, cruiseHi: 16,
+      hp: 60, weight: 4,
+      paints: ["#c4553a", "#f4f1ea", "#1a1a1a", "#e2b43a", "#3d6a9a"]
+    },
+    cab: {
+      len: 4.05, wid: 1.74, body: 1.05,
+      cabin: -0.32, cabinLen: 2.2, cabinWid: 1.56, cabinH: 0.72,
+      wheelR: 0.34,
+      top: 18, accel: 11, turn: 1,
+      cruiseLo: 7, cruiseHi: 9,
+      hp: 100, weight: 16,
+      color: "#161616",
+      lamp: "#ffd23a"
+    },
+    van: {
+      len: 4.6, wid: 1.96, body: 2.15,
+      cabin: 0, cabinLen: 0, cabinWid: 0, cabinH: 0,
+      wheelR: 0.38,
+      window: true,
+      top: 13, accel: 8, turn: 0.8,
+      cruiseLo: 5, cruiseHi: 7,
+      hp: 150, weight: 22,
+      paints: ["#f4f1ea", "#d9d3c7", "#c5d0da", "#e4dcc8"]
+    },
+    police: {
+      len: 3.8, wid: 1.72, body: 0.82,
+      cabin: -0.46, cabinLen: 1.7, cabinWid: 1.46, cabinH: 0.62,
+      wheelR: 0.34,
+      top: 26, accel: 16, turn: 1,
+      cruiseLo: 9, cruiseHi: 12,
+      chase: 26,
+      hp: 130, weight: 0,
+      color: "#f7f8f6",
+      marks: true,
+      bar: true,
+      markA: "#3dff6a",
+      markB: "#2f6bff"
+    }
+  };
   const CELL_M = 48;
   const BLOCK = 0.002;
 
@@ -2025,16 +2219,42 @@
     return null;
   }
 
+  function carSpec(car) {
+    return CAR[(car && car.kind)] || CAR.hatch;
+  }
+
+  function pickKind() {
+    const kinds = ["hatch", "sports", "cab", "van"];
+    let total = 0;
+    for (let i = 0; i < kinds.length; i++) total += CAR[kinds[i]].weight;
+    let roll = Math.random() * total;
+    for (let i = 0; i < kinds.length; i++) {
+      roll -= CAR[kinds[i]].weight;
+      if (roll <= 0) return kinds[i];
+    }
+    return "hatch";
+  }
+
+  function carPaint(spec) {
+    if (spec.color) return spec.color;
+    const list = spec.paints || COATS;
+    return list[(Math.random() * list.length) | 0];
+  }
+
   function spawnCar(police) {
     const spot = randSeg(police ? 70 : 40, police ? 190 : 240, true);
     if (!spot) return;
+    const kind = police ? "police" : pickKind();
+    const spec = CAR[kind];
     cars.push({
       e: spot.e, n: spot.n, si: spot.si, fwd: true,
       dist: spot.u * segs[spot.si].len,
-      speed: police ? 14 : 8 + Math.random() * 5,
-      hp: police ? 130 : 80,
+      speed: spec.cruiseLo + Math.random() * (spec.cruiseHi - spec.cruiseLo),
+      hp: spec.hp,
       police: !!police,
-      color: police ? "#f4f1ea" : COATS[Math.floor(Math.random() * COATS.length)],
+      kind: kind,
+      idle: false,
+      color: carPaint(spec),
       angle: segs[spot.si].ang,
       crime: false
     });
@@ -2082,12 +2302,13 @@
   function fillBubble() {
     if (segs.length < 8) return;
     const d = densityHere();
-    const wantCars = Math.max(4, Math.min(18, Math.round(10 * d)));
-    const wantPeds = Math.max(6, Math.min(30, Math.round(18 * d)));
+    const crowd = qCrowd === 0 ? 1 : qCrowd === 1 ? 0.6 : 0.35;
+    const wantCars = Math.max(2, Math.min(18, Math.round(10 * d * crowd)));
+    const wantPeds = Math.max(3, Math.min(30, Math.round(18 * d * crowd)));
     let traffic = 0;
-    for (let i = 0; i < cars.length; i++) if (!cars[i].police) traffic++;
+    for (let i = 0; i < cars.length; i++) if (!cars[i].police && !cars[i].idle) traffic++;
     let cops = 0;
-    for (let i = 0; i < cars.length; i++) if (cars[i].police) cops++;
+    for (let i = 0; i < cars.length; i++) if (cars[i].police && !cars[i].idle) cops++;
     while (traffic < wantCars) { spawnCar(false); traffic++; }
     let guard = 0;
     while (peds.length < wantPeds && guard < 14) {
@@ -2102,6 +2323,54 @@
     while (officers.length < wantFoot && guard < 8) {
       if (!spawnOfficer()) break;
       guard++;
+    }
+  }
+
+  function trimCrowd() {
+    const d = densityHere();
+    const crowd = qCrowd === 1 ? 0.6 : 0.35;
+    const maxCars = Math.max(2, Math.round(10 * d * crowd));
+    const maxPeds = Math.max(3, Math.round(18 * d * crowd));
+    function trim(list, max, spare) {
+      const extras = [];
+      for (let i = 0; i < list.length; i++) {
+        if (spare(list[i])) continue;
+        const de = list[i].e - player.e;
+        const dn = list[i].n - player.n;
+        extras.push({ i: i, d: de * de + dn * dn });
+      }
+      const over = list.length - max;
+      if (over <= 0) return;
+      extras.sort(function (a, b) { return b.d - a.d; });
+      const drop = {};
+      for (let k = 0; k < extras.length && k < over; k++) drop[extras[k].i] = true;
+      for (let i = list.length - 1; i >= 0; i--) if (drop[i]) list.splice(i, 1);
+    }
+    trim(cars, maxCars, function (c) { return c.police || c.idle || c === ride; });
+    trim(peds, maxPeds, function () { return false; });
+  }
+
+  function noteFrame(raw) {
+    if (!(raw > 0) || raw > 1) {
+      qSpan = 0;
+      qFrames = 0;
+      return;
+    }
+    qSpan += raw;
+    qFrames++;
+    if (qSpan < 3) return;
+    const fps = qFrames / qSpan;
+    qSpan = 0;
+    qFrames = 0;
+    if (fps >= 30) return;
+    if (qCrowd < 2) {
+      qCrowd++;
+      trimCrowd();
+      return;
+    }
+    if (PIXEL < 5) {
+      PIXEL++;
+      resize();
     }
   }
 
@@ -2172,6 +2441,7 @@
     player.mode = "foot";
     player.speed = 0;
     stars = 0;
+    clearSprint();
     aimStickLabel();
     ride = null;
     cars.length = 0;
@@ -2488,6 +2758,7 @@
       player.mode = "foot";
       player.speed = 0;
       steerWheel = 0;
+      clearSprint();
       aimStickLabel();
       hurt(28, player.angle);
     }
@@ -2577,8 +2848,11 @@
   function updateCars(dt) {
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i];
+      if (car.idle) continue;
+      const spec = carSpec(car);
       if (car.police && stars > 0) {
-        car.speed = Math.min(24, 12 + stars * 2);
+        const cap = spec.chase != null ? spec.chase : spec.top;
+        car.speed = spec.cruiseHi + (cap - spec.cruiseHi) * Math.min(5, stars) / 5;
         advanceCar(car, dt, player);
         const d = Math.hypot(car.e - player.e, car.n - player.n);
         if (stars >= 4 && d < 5.5 && car.speed > 8) {
@@ -2599,7 +2873,7 @@
           }
         }
       } else {
-        car.speed = Math.min(13, Math.max(6, car.speed));
+        car.speed = Math.min(spec.cruiseHi, Math.max(spec.cruiseLo, car.speed));
         advanceCar(car, dt, null);
       }
       if (player.mode === "foot" && Math.abs(car.speed) > 6) {
@@ -2652,19 +2926,71 @@
     return best;
   }
 
+  function besideCar(car) {
+    const spec = carSpec(car);
+    const gap = spec.wid * 0.5 + 0.45;
+    const back = -0.35;
+    const sides = [1, -1];
+    for (let i = 0; i < sides.length; i++) {
+      const e = car.e + Math.cos(car.angle) * back - Math.sin(car.angle) * gap * sides[i];
+      const n = car.n + Math.sin(car.angle) * back + Math.cos(car.angle) * gap * sides[i];
+      const g = fromEN(e, n);
+      if (!inBuilding(g.lon, g.lat)) return { e: e, n: n };
+    }
+    return {
+      e: car.e - Math.sin(car.angle) * gap,
+      n: car.n + Math.cos(car.angle) * gap
+    };
+  }
+
+  function ejectCivilian(car) {
+    const p = besideCar(car);
+    const ped = {
+      e: p.e, n: p.n,
+      angle: Math.atan2(p.n - car.n, p.e - car.e),
+      speed: 1.3, hp: 36, phase: 0, side: 1, flee: 3.6,
+      fromE: car.e, fromN: car.n, wander: false,
+      coat: COATS[(Math.random() * COATS.length) | 0], crime: false
+    };
+    const seg = nearestSeg(p.e, p.n, 18, false);
+    if (seg) {
+      ped.si = seg.i;
+      ped.fwd = true;
+      ped.dist = seg.u * segs[seg.i].len;
+    }
+    peds.push(ped);
+  }
+
+  function ejectOfficer(car) {
+    const p = besideCar(car);
+    officers.push({
+      e: p.e, n: p.n,
+      angle: Math.atan2(p.n - car.n, p.e - car.e),
+      hp: 55, speed: 2.3, phase: 0, wait: 0.35,
+      police: true, crime: false, coat: "#1d3f73"
+    });
+  }
+
   function enterCar(car) {
+    const jack = !car.idle;
+    if (jack) {
+      if (car.police) ejectOfficer(car);
+      else ejectCivilian(car);
+    }
     const i = cars.indexOf(car);
     if (i >= 0) cars.splice(i, 1);
     ride = car;
+    car.idle = false;
     player.mode = "drive";
     player.e = car.e;
     player.n = car.n;
     player.angle = car.angle;
     player.speed = car.speed;
-    if (car.police) addStars(1);
+    if (jack && car.police && stars <= 0) addStars(1);
     if (radio.index < 0) startTrack(Math.floor(Math.random() * TRACKS.length));
     else showRadio(TRACKS[radio.index][1]);
     aimStickLabel();
+    clearSprint();
   }
 
   function dropCar() {
@@ -2672,7 +2998,8 @@
     ride.e = player.e;
     ride.n = player.n;
     ride.angle = player.angle;
-    ride.speed = player.speed * 0.25;
+    ride.speed = 0;
+    ride.idle = true;
     const hit = nearestSeg(player.e, player.n, 20, true);
     if (hit) {
       ride.si = hit.i;
@@ -2711,7 +3038,8 @@
     turn += steerWheel;
     if (turn > 1.4) turn = 1.4;
     if (turn < -1.4) turn = -1.4;
-    const rate = 1.8 * (0.35 + Math.min(1, Math.abs(player.speed) / 10));
+    const spec = carSpec(ride);
+    const rate = CAR.steer * spec.turn * (0.35 + Math.min(1, Math.abs(player.speed) / 10));
     player.angle += turn * rate * dt;
     let throttle = 0;
     if (held.has("KeyW")) throttle += 1;
@@ -2719,10 +3047,10 @@
     if (stick.move.on) throttle += -stick.move.y;
     if (throttle > 1) throttle = 1;
     if (throttle < -1) throttle = -1;
-    player.speed += throttle * 16 * dt;
-    player.speed *= Math.exp(-0.55 * dt);
-    if (player.speed > 28) player.speed = 28;
-    if (player.speed < -8) player.speed = -8;
+    player.speed += throttle * spec.accel * dt;
+    player.speed *= Math.exp(-CAR.drag * dt);
+    if (player.speed > spec.top) player.speed = spec.top;
+    if (player.speed < -CAR.reverse) player.speed = -CAR.reverse;
     const ne = player.e + Math.cos(player.angle) * player.speed * dt;
     const nn = player.n + Math.sin(player.angle) * player.speed * dt;
     let moved = null;
@@ -2735,7 +3063,7 @@
       player.e = moved.e;
       player.n = moved.n;
     } else if (Math.abs(player.speed) > 8) {
-      if (ride) ride.hp -= 16;
+      if (ride) ride.hp -= CAR.crash;
       player.speed *= -0.25;
       tone(90, 0.1, "square", 0.05);
     } else player.speed = 0;
@@ -2756,6 +3084,16 @@
     }
   }
 
+  let sprintHold = 0;
+  let sprintBlend = 0;
+  let sprintHeading = null;
+
+  function clearSprint() {
+    sprintHold = 0;
+    sprintBlend = 0;
+    sprintHeading = null;
+  }
+
   function walk(dt) {
     const foot = footStick();
     if (!(glance && !glance.back)) {
@@ -2769,6 +3107,7 @@
     let forward = (held.has("KeyW") ? 1 : 0) - (held.has("KeyS") ? 1 : 0);
     if (stick.move.on) { right += stick.move.x; forward += -stick.move.y; }
     const mag = Math.hypot(right, forward);
+    const ease = dt / 0.33;
     if (mag > 0.08) {
       right /= mag;
       forward /= mag;
@@ -2776,13 +3115,48 @@
       const fy = Math.sin(player.angle);
       const mx = fx * forward + Math.sin(player.angle) * right;
       const my = fy * forward - Math.cos(player.angle) * right;
-      let spd = held.has("ShiftLeft") || held.has("ShiftRight") ? 8.2 : 5.3;
-      const g = playerGeo();
-      if (inWater(g.lon, g.lat) && !nearestSeg(player.e, player.n, 12, false)) spd = 1.5;
-      const moved = slide(player.e, player.n, player.e + mx * spd * dt, player.n + my * spd * dt, true);
-      if (moved) { player.e = moved.e; player.n = moved.n; player.speed = spd; }
+      const heading = Math.atan2(my, mx);
+      let same = true;
+      if (sprintHeading == null) sprintHeading = heading;
       else {
+        let diff = heading - sprintHeading;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) > 35 * Math.PI / 180) {
+          same = false;
+          sprintHeading = heading;
+        }
+      }
+      const g = playerGeo();
+      const wet = inWater(g.lon, g.lat) && !nearestSeg(player.e, player.n, 12, false);
+      const shifting = held.has("ShiftLeft") || held.has("ShiftRight");
+      let heldTime = sprintHold;
+      let blend = sprintBlend;
+      if (wet) {
+        heldTime = 0;
+        blend = Math.max(0, sprintBlend - ease);
+      } else if (shifting) {
+        blend = 1;
+      } else if (same) {
+        heldTime = sprintHold + dt;
+        blend = heldTime >= 4 ? Math.min(1, sprintBlend + ease) : Math.max(0, sprintBlend - ease);
+      } else {
+        heldTime = 0;
+        blend = Math.max(0, sprintBlend - ease);
+      }
+      const spd = wet ? 1.5 : 5.3 + 2.9 * blend;
+      const moved = slide(player.e, player.n, player.e + mx * spd * dt, player.n + my * spd * dt, true);
+      if (moved) {
+        player.e = moved.e;
+        player.n = moved.n;
+        player.speed = spd;
+        sprintHold = heldTime;
+        sprintBlend = blend;
+      } else {
         player.speed = 0;
+        sprintHold = 0;
+        sprintHeading = null;
+        sprintBlend = Math.max(0, sprintBlend - ease);
         const stuck = playerGeo();
         if (inBuilding(stuck.lon, stuck.lat) && !nearestSeg(player.e, player.n, 8, false)) {
           const back = nearestSeg(player.e, player.n, 70, false);
@@ -2793,7 +3167,12 @@
           }
         }
       }
-    } else player.speed = 0;
+    } else {
+      player.speed = 0;
+      sprintHold = 0;
+      sprintHeading = null;
+      sprintBlend = Math.max(0, sprintBlend - ease);
+    }
   }
 
   function updatePlayer(dt) {
@@ -3049,24 +3428,140 @@
     ctx.fill();
   }
 
-  function carCorners(car, lift) {
+  function carScreen(car, x, y, z) {
     const c = Math.cos(car.angle);
     const s = Math.sin(car.angle);
-    const len = 2.3;
-    const wid = 0.95;
-    const out = [];
-    const order = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    for (let i = 0; i < order.length; i++) {
-      const sx = order[i][0];
-      const sy = order[i][1];
-      const pt = screenEN(
-        car.e + c * len * sy - s * wid * sx,
-        car.n + s * len * sy + c * wid * sx
-      );
-      pt.y -= lift;
-      out.push(pt);
+    const p = screenEN(car.e + c * y - s * x, car.n + s * y + c * x);
+    if (z > 0) p.y -= liftPx(z);
+    return p;
+  }
+
+  function queueFace(car, bag, corners, color) {
+    const pts = new Array(corners.length);
+    for (let i = 0; i < corners.length; i++) pts[i] = carScreen(car, corners[i][0], corners[i][1], corners[i][2]);
+    const ax = pts[1].x - pts[0].x;
+    const ay = pts[1].y - pts[0].y;
+    const bx = pts[2].x - pts[0].x;
+    const by = pts[2].y - pts[0].y;
+    if (ax * by - ay * bx <= 0) return;
+    let y = 0;
+    for (let i = 0; i < pts.length; i++) y += pts[i].y;
+    bag.push({ pts: pts, y: y / pts.length, color: color });
+  }
+
+  function queueBox(car, bag, x0, x1, y0, y1, z0, z1, top, side) {
+    queueFace(car, bag, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], top);
+    queueFace(car, bag, [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], side);
+    queueFace(car, bag, [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], side);
+    queueFace(car, bag, [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], side);
+    queueFace(car, bag, [[x1, y1, z0], [x1, y0, z0], [x1, y0, z1], [x1, y1, z1]], side);
+  }
+
+  function flushFaces(bag) {
+    bag.sort(function (a, b) { return a.y - b.y; });
+    for (let i = 0; i < bag.length; i++) drawQuad(bag[i].pts, bag[i].color);
+  }
+
+  function drawCar(car) {
+    const spec = carSpec(car);
+    const color = car.color || "#888888";
+    const graded = distFade(night ? color : warmHex(color), car.e, car.n);
+    const bodyTone = sunTones(graded);
+    const glass = distFade(CAR.glass, car.e, car.n);
+    const len = spec.len / 2;
+    const wid = spec.wid / 2;
+    const skirt = spec.wheelR * 0.5;
+    const detail = spec.len * pxPerMetre() >= 4.5;
+    if (!night) {
+      const sun = sunStep(Math.min(10, spec.len));
+      const g = [
+        carScreen(car, -wid, -len, 0), carScreen(car, wid, -len, 0),
+        carScreen(car, wid, len, 0), carScreen(car, -wid, len, 0)
+      ];
+      ctx.fillStyle = "rgba(120, 64, 50, 0.30)";
+      ctx.beginPath();
+      ctx.moveTo(g[0].x + sun.x, g[0].y + sun.y);
+      for (let i = 1; i < g.length; i++) ctx.lineTo(g[i].x + sun.x, g[i].y + sun.y);
+      ctx.closePath();
+      for (let i = 0; i < g.length; i++) {
+        const j = (i + 1) % g.length;
+        ctx.moveTo(g[i].x, g[i].y);
+        ctx.lineTo(g[j].x, g[j].y);
+        ctx.lineTo(g[j].x + sun.x, g[j].y + sun.y);
+        ctx.lineTo(g[i].x + sun.x, g[i].y + sun.y);
+        ctx.closePath();
+      }
+      ctx.fill();
     }
-    return out;
+    const shell = [];
+    const belt = Math.max(skirt + 0.08, spec.body * 0.36);
+    queueBox(car, shell, -wid, wid, -len, len, skirt, belt, bodyTone.edge, bodyTone.edge);
+    queueBox(car, shell, -wid, wid, -len, len, belt - 0.02, spec.body, bodyTone.lit, bodyTone.mid);
+    flushFaces(shell);
+    const extra = [];
+    if (spec.cabinH > 0) {
+      const cw = spec.cabinWid / 2;
+      const cl = spec.cabinLen / 2;
+      queueBox(car, extra, -cw, cw, spec.cabin - cl, spec.cabin + cl, spec.body - 0.02, spec.body + spec.cabinH, glass, glass);
+    }
+    if (detail) {
+      const wx = wid + 0.04;
+      const wy = len - spec.wheelR - 0.08;
+      const wheels = [[-wx, -wy], [wx, -wy], [-wx, wy], [wx, wy]];
+      for (let i = 0; i < wheels.length; i++) {
+        const x = wheels[i][0];
+        const y = wheels[i][1];
+        queueBox(car, extra, x - 0.2, x + 0.2, y - spec.wheelR * 0.55, y + spec.wheelR * 0.55, 0.02, spec.wheelR, CAR.tyre, CAR.tyre);
+      }
+    }
+    if (spec.window) {
+      const y0 = -len * 0.5;
+      const y1 = len * 0.18;
+      const z0 = spec.body * 0.48;
+      const z1 = spec.body * 0.78;
+      queueBox(car, extra, -wid - 0.16, -wid + 0.02, y0, y1, z0, z1, glass, glass);
+      queueBox(car, extra, wid - 0.02, wid + 0.16, y0, y1, z0, z1, glass, glass);
+    }
+    if (detail && spec.marks) {
+      for (let i = 0; i < 4; i++) {
+        const y = -len + (len * 2) * (i + 0.5) / 4;
+        const col = i % 2 ? spec.markA : spec.markB;
+        const alt = i % 2 ? spec.markB : spec.markA;
+        queueBox(car, extra, -wid - 0.18, -wid + 0.02, y - 0.2, y + 0.2, skirt + 0.1, spec.body - 0.05, col, col);
+        queueBox(car, extra, wid - 0.02, wid + 0.18, y - 0.2, y + 0.2, skirt + 0.1, spec.body - 0.05, alt, alt);
+      }
+      const bonnet = spec.cabin + spec.cabinLen / 2;
+      const span = len - 0.15 - bonnet;
+      const steps = span > 0.7 ? 3 : 2;
+      for (let i = 0; i < steps; i++) {
+        const y = bonnet + span * (i + 0.5) / steps;
+        const col = i % 2 ? spec.markA : spec.markB;
+        queueBox(car, extra, -wid * 0.7, -wid * 0.18, y - 0.14, y + 0.14, spec.body, spec.body + 0.05, col, col);
+        queueBox(car, extra, wid * 0.18, wid * 0.7, y - 0.14, y + 0.14, spec.body, spec.body + 0.05, i % 2 ? spec.markB : spec.markA, i % 2 ? spec.markB : spec.markA);
+      }
+    }
+    if (detail) {
+      const z = skirt + 0.06;
+      const inset = wid * 0.38;
+      queueBox(car, extra, -inset - 0.18, -inset, -len - 0.02, -len + 0.1, z, z + 0.14, CAR.tail, CAR.tail);
+      queueBox(car, extra, inset, inset + 0.18, -len - 0.02, -len + 0.1, z, z + 0.14, CAR.tail, CAR.tail);
+      if (night) {
+        queueBox(car, extra, -inset - 0.18, -inset, len - 0.1, len + 0.02, z, z + 0.14, CAR.head, CAR.head);
+        queueBox(car, extra, inset, inset + 0.18, len - 0.1, len + 0.02, z, z + 0.14, CAR.head, CAR.head);
+      }
+    }
+    if (spec.bar) {
+      const blink = ((performance.now() / 160) | 0) % 2;
+      const col = blink ? spec.markA : spec.markB;
+      const z = spec.body + spec.cabinH;
+      queueBox(car, extra, -0.38, 0.38, spec.cabin - 0.1, spec.cabin + 0.1, z, z + 0.16, col, col);
+    }
+    if (spec.lamp) {
+      const z = spec.body + spec.cabinH;
+      const y = spec.cabin + Math.min(0.18, spec.cabinLen * 0.1);
+      queueBox(car, extra, -0.2, 0.2, y - 0.12, y + 0.12, z, z + 0.18, spec.lamp, spec.lamp);
+    }
+    flushFaces(extra);
   }
 
   function drawActor(actor) {
@@ -3089,14 +3584,20 @@
         ctx.lineTo(s.x - w + sun.x, s.y + sun.y);
         ctx.fill();
       }
-      ctx.fillStyle = ped.coat || "#d24a3a";
-      ctx.fillRect(s.x - (w >> 1), s.y - h + bob, w, h - 2);
+      const coat = ped.coat || "#d24a3a";
+      const person = sunTones(distFade(night ? coat : warmHex(coat), ped.e, ped.n));
+      ctx.fillStyle = person.edge;
+      ctx.fillRect(s.x - (w >> 1), s.y - h + bob, 1, h - 2);
+      ctx.fillStyle = person.mid;
+      ctx.fillRect(s.x - (w >> 1) + 1, s.y - h + bob, Math.max(1, w - 1), h - 2);
+      ctx.fillStyle = person.lit;
+      ctx.fillRect(s.x - (w >> 1), s.y - h + bob, w, 2);
       if (actor.kind === "you") {
         ctx.fillStyle = "#fff1c2";
         ctx.fillRect(s.x - (w >> 1) - 1, s.y - h + bob - 1, w + 2, 1);
         ctx.fillRect(s.x - (w >> 1) - 1, s.y - 2, w + 2, 1);
       }
-      ctx.fillStyle = "#f1d0b4";
+      ctx.fillStyle = distFade("#f1d0b4", ped.e, ped.n);
       ctx.fillRect(s.x - (w >> 1), s.y - h - 2 + bob, w, 3);
       if (ped.police) {
         ctx.fillStyle = "#0e1c33";
@@ -3105,35 +3606,7 @@
       return;
     }
     if (actor.kind === "car") {
-      const car = actor.car;
-      const ground = carCorners(car, 0);
-      const roof = carCorners(car, Math.max(1, liftPx(1.15)));
-      if (!night) {
-        const sun = sunStep(8);
-        ctx.fillStyle = "rgba(120, 64, 50, 0.30)";
-        ctx.beginPath();
-        ctx.moveTo(ground[0].x + sun.x, ground[0].y + sun.y);
-        for (let i = 1; i < ground.length; i++) ctx.lineTo(ground[i].x + sun.x, ground[i].y + sun.y);
-        ctx.closePath();
-        for (let i = 0; i < ground.length; i++) {
-          const j = (i + 1) % ground.length;
-          ctx.moveTo(ground[i].x, ground[i].y);
-          ctx.lineTo(ground[j].x, ground[j].y);
-          ctx.lineTo(ground[j].x + sun.x, ground[j].y + sun.y);
-          ctx.lineTo(ground[i].x + sun.x, ground[i].y + sun.y);
-          ctx.closePath();
-        }
-        ctx.fill();
-      }
-      drawQuad(ground, shade(car.color || "#888", 0.72));
-      drawQuad(roof, car.color || "#888");
-      if (car.police) {
-        const blink = ((performance.now() / 160) | 0) % 2;
-        ctx.fillStyle = blink ? "#3a6ec4" : "#d24a3a";
-        ctx.fillRect(roof[0].x, roof[0].y, 2, 2);
-        ctx.fillStyle = blink ? "#d24a3a" : "#3a6ec4";
-        ctx.fillRect(roof[1].x, roof[1].y, 2, 2);
-      }
+      drawCar(actor.car);
       return;
     }
     if (actor.kind === "bullet") {
@@ -3153,6 +3626,7 @@
   function drawMini() {
     const w = mini.width;
     const h = mini.height;
+    miniCtx.imageSmoothingEnabled = false;
     miniCtx.clearRect(0, 0, w, h);
     miniCtx.fillStyle = night ? "rgba(16,21,31,0.2)" : "rgba(230,223,210,0.2)";
     miniCtx.fillRect(0, 0, w, h);
@@ -3212,7 +3686,8 @@
     send({
       t: "p", id: mp.self, e: player.e, n: player.n, angle: player.angle,
       mode: player.mode, hp: player.hp, coat: player.coat,
-      color: ride ? ride.color : player.coat, police: !!(ride && ride.police)
+      color: ride ? ride.color : player.coat, police: !!(ride && ride.police),
+      kind: ride ? ride.kind : ""
     });
   }
 
@@ -3877,8 +4352,10 @@
     loopOn = true;
     let last = performance.now();
     function tick(now) {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const raw = (now - last) / 1000;
+      const dt = Math.min(0.05, raw);
       last = now;
+      noteFrame(raw);
       try {
         updateGame(dt);
         followCamera(dt);
@@ -3902,9 +4379,60 @@
     return ready;
   }
 
-  function draw() {
+  function ghostStamp() {
+    if (!ghostAlpha.size) return "0";
+    let s = "";
+    ghostAlpha.forEach(function (a, b) { s += b.id + ":" + (a * 32 | 0) + ","; });
+    return s;
+  }
+
+  function cityKey() {
+    const step = PIXEL / Math.max(0.05, scale);
+    const qScale = Math.round(scale * 200);
+    const ghost = ghostStamp();
+    const nightBit = night ? 1 : 0;
+    if (bakedCam && bakedCam.night === nightBit && bakedCam.gen === tileGen && bakedCam.w === bufW && bakedCam.h === bufH && bakedCam.ghost === ghost && bakedCam.pix === PIXEL && bakedCam.scale === qScale) {
+      const moved = Math.hypot(cam.x - bakedCam.x, cam.y - bakedCam.y) * scale / PIXEL;
+      const spun = Math.abs(Math.atan2(Math.sin(camYaw - bakedCam.yaw), Math.cos(camYaw - bakedCam.yaw))) * Math.max(bufW, bufH) * 0.5;
+      if (moved < 1 && spun < 1) return bakedCam.key;
+    }
+    const key = [
+      Math.round(cam.x / step), Math.round(cam.y / step),
+      Math.round(camYaw * 400), qScale,
+      nightBit, tileGen, bufW, bufH, ghost, PIXEL
+    ].join("|");
+    bakedCam = {
+      key: key, x: cam.x, y: cam.y, yaw: camYaw, scale: qScale,
+      night: nightBit, gen: tileGen, w: bufW, h: bufH, ghost: ghost, pix: PIXEL
+    };
+    return key;
+  }
+
+  function drawRoadLayer(roads, pal) {
+    roads.sort(function (a, b) { return b.metres - a.metres; });
+    const wide = cityWide();
+    for (let i = 0; i < roads.length; i++) {
+      const road = roads[i];
+      const main = isMainRoad(road.cls);
+      if (wide && !main && !road.bridge && road.metres < 7) continue;
+      const midR = road.pts[(road.pts.length / 2) | 0];
+      const enR = toEN(midR[0], midR[1]);
+      let asphalt;
+      if (main) asphalt = wide && !night ? shade(pal.roadMain, 0.72) : pal.roadMain;
+      else if (road.bridge) asphalt = pal.road;
+      else asphalt = distFade(road.cls === "path" ? pal.path : pal.road, enR.e, enR.n);
+      const width = Math.max(1, road.metres * pxPerMetre());
+      strokeLine(road.pts, width, asphalt);
+      if (main && width >= 8) {
+        ctx.setLineDash([3, 6]);
+        strokeLine(road.pts, 1, shade(asphalt, 1.35));
+        ctx.setLineDash([]);
+      }
+    }
+  }
+
+  function paintCity(pal) {
     ctx.globalAlpha = 1;
-    const pal = night ? NIGHT : DAY;
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = pal.fog;
     ctx.fillRect(0, 0, bufW, bufH);
@@ -3916,33 +4444,51 @@
     const bounds = viewBounds();
     for (let pass = 0; pass < 2; pass++) {
       const kind = pass === 0 ? "park" : "wood";
-      ctx.fillStyle = pass === 0 ? pal.park : pal.wood;
+      const green = pass === 0 ? pal.park : pal.wood;
       for (let t = 0; t < tiles.length; t++) {
         const greens = tiles[t].greens;
         for (let i = 0; i < greens.length; i++) {
           if (greens[i].kind !== kind) continue;
           if (!hitsBox(ringBox(greens[i].rings[0]), bounds)) continue;
           if (!touchesCity(greens[i].rings[0])) continue;
+          ctx.fillStyle = green;
           drawRingPath(greens[i].rings);
           ctx.fill("evenodd");
-          const ring = greens[i].rings[0];
-          const wood = kind === "wood";
-          sprinkle(ring, null, wood ? 12 : 16, 220, function (x, y) { drawTree(x, y, wood); });
+          if (scale >= 0.9) {
+            const ring = greens[i].rings[0];
+            const wood = kind === "wood";
+            const trees = document.body.classList.contains("pad") ? 36 : 220;
+            sprinkle(ring, null, wood ? 12 : 16, trees, function (x, y) { drawTree(x, y, wood); });
+          }
         }
       }
     }
+    const drawnRoads = [];
+    const bridges = [];
+    for (let t = 0; t < tiles.length; t++) {
+      const roads = tiles[t].roads;
+      for (let i = 0; i < roads.length; i++) {
+        if (!touchesCity(roads[i].pts)) continue;
+        if (roads[i].bridge) bridges.push(roads[i]);
+        else drawnRoads.push(roads[i]);
+      }
+    }
+    drawRoadLayer(drawnRoads, pal);
     ctx.fillStyle = pal.water;
     for (let t = 0; t < tiles.length; t++) {
       const water = tiles[t].water;
       for (let i = 0; i < water.length; i++) {
         if (!hitsBox(ringBox(water[i][0]), bounds)) continue;
+        ctx.fillStyle = pal.water;
         drawRingPath(water[i]);
         ctx.fill("evenodd");
-        sprinkle(water[i][0], water[i].slice(1), 16, 36, function (x, y, h) {
-          if (h < 0.45) return;
-          ctx.fillStyle = shade(pal.water, 1.18);
-          ctx.fillRect(x, y, 3, 1);
-        });
+        if (scale >= 1.1 && !document.body.classList.contains("pad")) {
+          sprinkle(water[i][0], water[i].slice(1), 16, 36, function (x, y, h) {
+            if (h < 0.45) return;
+            ctx.fillStyle = shade(pal.water, 1.18);
+            ctx.fillRect(x, y, 3, 1);
+          });
+        }
       }
       const ways = tiles[t].waterways;
       for (let i = 0; i < ways.length; i++) {
@@ -3951,25 +4497,7 @@
         strokeLine(ways[i].pts, Math.max(1, metres * pxPerMetre()), pal.water);
       }
     }
-    for (let t = 0; t < tiles.length; t++) {
-      const roads = tiles[t].roads;
-      for (let i = 0; i < roads.length; i++) {
-        const road = roads[i];
-        if (!touchesCity(road.pts)) continue;
-        const main = road.cls === "motorway" || road.cls === "trunk" || road.cls === "primary";
-        const asphalt = road.cls === "path" ? pal.path : main ? pal.roadMain : pal.road;
-        const width = Math.max(1, road.metres * pxPerMetre());
-        if (road.cls !== "path" && width >= 2) {
-          strokeLine(road.pts, width + Math.min(4.8 * pxPerMetre(), width * 0.85), pal.path);
-        }
-        strokeLine(road.pts, width, asphalt);
-        if (main && width >= 3 && scale >= 0.6) {
-          ctx.setLineDash([2, 5]);
-          strokeLine(road.pts, 1, shade(asphalt, 1.28));
-          ctx.setLineDash([]);
-        }
-      }
-    }
+    drawRoadLayer(bridges, pal);
 
     const buildings = [];
     for (let t = 0; t < tiles.length; t++) {
@@ -3978,23 +4506,610 @@
         if (hitsBox(list[i], bounds)) buildings.push(list[i]);
       }
     }
-    for (let i = 0; i < buildings.length; i++) drawCastShadow(buildings[i]);
+    const shadowReach = document.body.classList.contains("pad") ? 75 : 130;
+    const shadowReach2 = shadowReach * shadowReach;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      const e = ((b.minLon + b.maxLon) / 2 - ORIGIN.lon) * M_PER_LON;
+      const n = ((b.minLat + b.maxLat) / 2 - ORIGIN.lat) * M_PER_LAT;
+      const de = e - player.e;
+      const dn = n - player.n;
+      if (de * de + dn * dn < shadowReach2) drawCastShadow(b);
+    }
+    cityFronts = [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      cityFronts.push({ y: sortY(b), b: b, box: buildingScreenBox(b) });
+    }
+    cityFronts.sort(function (a, b) { return a.y - b.y; });
+    for (let i = 0; i < cityFronts.length; i++) drawBuilding(cityFronts[i].b, pal);
+  }
+
+  function actorBox(actor) {
+    let e = player.e;
+    let n = player.n;
+    let pad = 18;
+    if (actor.kind === "ped") { e = actor.ped.e; n = actor.ped.n; pad = 16; }
+    else if (actor.kind === "car") { e = actor.car.e; n = actor.car.n; pad = 28; }
+    else if (actor.kind === "bullet" || actor.kind === "boom") { e = actor.b.e; n = actor.b.n; pad = 12; }
+    const s = screenEN(e, n);
+    return { minX: s.x - pad, maxX: s.x + pad, minY: s.y - pad * 2, maxY: s.y + 6 };
+  }
+
+  function boxesOverlap(a, b) {
+    return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
+  }
+
+  function drawActorsOnTop(pal) {
     const queue = [];
-    for (let i = 0; i < buildings.length; i++) queue.push({ y: sortY(buildings[i]), building: buildings[i] });
     addActorQueue(queue);
     queue.sort(function (a, b) { return a.y - b.y; });
     for (let i = 0; i < queue.length; i++) {
-      if (queue[i].building) drawBuilding(queue[i].building, pal);
-      else drawActor(queue[i].actor);
+      const actor = queue[i].actor;
+      drawActor(actor);
+      const box = actorBox(actor);
+      for (let k = 0; k < cityFronts.length; k++) {
+        const front = cityFronts[k];
+        if (front.y < queue[i].y) continue;
+        if (!boxesOverlap(front.box, box)) continue;
+        const fade = ghostAlpha.get(front.b) || 0;
+        if (fade > 0.02) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY);
+          ctx.clip();
+          drawBuilding(front.b, pal);
+          ctx.restore();
+        } else drawBuilding(front.b, pal);
+      }
     }
-    if (!night) {
-      const haze = ctx.createLinearGradient(0, 0, 0, bufH);
-      haze.addColorStop(0, "rgba(228, 164, 146, 0.18)");
-      haze.addColorStop(0.42, "rgba(236, 196, 158, 0.07)");
-      haze.addColorStop(1, "rgba(236, 196, 158, 0)");
-      ctx.fillStyle = haze;
-      ctx.fillRect(0, 0, bufW, bufH);
+  }
+
+  function hexVec(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+
+  function v3dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function v3cross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  }
+  function v3norm(a) {
+    const len = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / len, a[1] / len, a[2] / len];
+  }
+
+  function lookAt(eye, center, up) {
+    const f = v3norm([center[0] - eye[0], center[1] - eye[1], center[2] - eye[2]]);
+    const s = v3norm(v3cross(up, f));
+    const u = v3cross(f, s);
+    return new Float32Array([
+      s[0], u[0], -f[0], 0,
+      s[1], u[1], -f[1], 0,
+      s[2], u[2], -f[2], 0,
+      -v3dot(s, eye), -v3dot(u, eye), v3dot(f, eye), 1
+    ]);
+  }
+
+  function perspective(fovy, aspect, near, far) {
+    const f = 1 / Math.tan(fovy / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0
+    ]);
+  }
+
+  function compileShader(type, src) {
+    const gl = streetGL;
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) return null;
+    return sh;
+  }
+
+  function setupStreet() {
+    const gl = streetGL;
+    const vs = compileShader(gl.VERTEX_SHADER, [
+      "attribute vec3 aPos;",
+      "attribute vec3 aCol;",
+      "uniform mat4 uProj;",
+      "uniform mat4 uView;",
+      "uniform vec3 uEye;",
+      "varying vec3 vCol;",
+      "varying float vDist;",
+      "void main() {",
+      "  gl_Position = uProj * uView * vec4(aPos, 1.0);",
+      "  vCol = aCol;",
+      "  vec3 d = aPos - uEye;",
+      "  vDist = sqrt(dot(d, d));",
+      "}"
+    ].join("\n"));
+    const fs = compileShader(gl.FRAGMENT_SHADER, [
+      "precision mediump float;",
+      "varying vec3 vCol;",
+      "varying float vDist;",
+      "uniform vec3 uFog;",
+      "uniform float uNear;",
+      "uniform float uFar;",
+      "void main() {",
+      "  float t = clamp((vDist - uNear) / (uFar - uNear), 0.0, 1.0);",
+      "  gl_FragColor = vec4(mix(vCol, uFog, t * t), 1.0);",
+      "}"
+    ].join("\n"));
+    if (!vs || !fs) { streetDead = true; return; }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { streetDead = true; return; }
+    street = {
+      prog: prog,
+      aPos: gl.getAttribLocation(prog, "aPos"),
+      aCol: gl.getAttribLocation(prog, "aCol"),
+      uProj: gl.getUniformLocation(prog, "uProj"),
+      uView: gl.getUniformLocation(prog, "uView"),
+      uEye: gl.getUniformLocation(prog, "uEye"),
+      uFog: gl.getUniformLocation(prog, "uFog"),
+      uNear: gl.getUniformLocation(prog, "uNear"),
+      uFar: gl.getUniformLocation(prog, "uFar"),
+      actors: gl.createBuffer()
+    };
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.disable(gl.DITHER);
+    gl.disable(gl.CULL_FACE);
+  }
+
+  function ensureStreet() {
+    if (streetDead) return null;
+    if (streetGL && street && !streetGL.isContextLost()) return streetGL;
+    try {
+      streetGL = streetCanvas.getContext("webgl", { alpha: false, antialias: false, depth: true });
+      if (!streetGL) { streetDead = true; return null; }
+      setupStreet();
+      return street ? streetGL : null;
+    } catch (err) {
+      streetFail = String(err && err.message ? err.message : err);
+      streetDead = true;
+      return null;
     }
+  }
+
+  function resizeStreet() {
+    if (!streetCanvas) return;
+    if (streetCanvas.width === bufW && streetCanvas.height === bufH && street && streetGL && !streetGL.isContextLost()) {
+      streetGL.viewport(0, 0, bufW, bufH);
+      return;
+    }
+    cache.forEach(dropGl);
+    streetCanvas.width = bufW;
+    streetCanvas.height = bufH;
+    street = null;
+    streetGL = streetCanvas.getContext("webgl", { alpha: false, antialias: false, depth: true });
+    if (!streetGL) { streetDead = true; return; }
+    setupStreet();
+    if (streetGL && !streetDead) streetGL.viewport(0, 0, bufW, bufH);
+  }
+
+  function dropGl(item) {
+    if (!item || !item.glMesh) return;
+    if (streetGL && !streetGL.isContextLost()) streetGL.deleteBuffer(item.glMesh.buf);
+    item.glMesh = null;
+  }
+
+  function uploadMesh(data) {
+    const gl = streetGL;
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    return { buf: buf, count: data.length / 6 };
+  }
+
+  function pushTri(buf, a, b, c, hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = ((n >> 16) & 255) / 255;
+    const g = ((n >> 8) & 255) / 255;
+    const bl = (n & 255) / 255;
+    buf.push(a[0], a[1], a[2], r, g, bl, b[0], b[1], b[2], r, g, bl, c[0], c[1], c[2], r, g, bl);
+  }
+
+  function ringEN(pts, minStep) {
+    const out = [];
+    if (!pts || pts.length < 2) return out;
+    const min2 = minStep * minStep;
+    for (let i = 0; i < pts.length; i++) {
+      const p = toEN(pts[i][0], pts[i][1]);
+      const last = out[out.length - 1];
+      if (last && (p.e - last.e) * (p.e - last.e) + (p.n - last.n) * (p.n - last.n) < min2) continue;
+      out.push(p);
+      if (out.length > 64) break;
+    }
+    if (out.length > 2) {
+      const a = out[0];
+      const b = out[out.length - 1];
+      if ((a.e - b.e) * (a.e - b.e) + (a.n - b.n) * (a.n - b.n) < min2) out.pop();
+    }
+    return out;
+  }
+
+  function earTris(poly) {
+    const n0 = poly.length;
+    if (n0 < 3) return [];
+    const idx = [];
+    for (let i = 0; i < n0; i++) idx.push(i);
+    let area = 0;
+    for (let i = 0; i < n0; i++) {
+      const p = poly[i];
+      const q = poly[(i + 1) % n0];
+      area += p.e * q.n - q.e * p.n;
+    }
+    if (area < 0) idx.reverse();
+    const tris = [];
+    let guard = n0 * n0;
+    function convex(a, b, c) {
+      return (b.e - a.e) * (c.n - a.n) - (b.n - a.n) * (c.e - a.e) > 1e-6;
+    }
+    function inside(p, a, b, c) {
+      const c1 = (b.e - a.e) * (p.n - a.n) - (b.n - a.n) * (p.e - a.e);
+      const c2 = (c.e - b.e) * (p.n - b.n) - (c.n - b.n) * (p.e - b.e);
+      const c3 = (a.e - c.e) * (p.n - c.n) - (a.n - c.n) * (p.e - c.e);
+      return c1 >= -1e-5 && c2 >= -1e-5 && c3 >= -1e-5;
+    }
+    while (idx.length > 3 && guard-- > 0) {
+      let clipped = false;
+      for (let i = 0; i < idx.length; i++) {
+        const ia = idx[(i + idx.length - 1) % idx.length];
+        const ib = idx[i];
+        const ic = idx[(i + 1) % idx.length];
+        const a = poly[ia], b = poly[ib], c = poly[ic];
+        if (!convex(a, b, c)) continue;
+        let hit = false;
+        for (let j = 0; j < idx.length; j++) {
+          const k = idx[j];
+          if (k === ia || k === ib || k === ic) continue;
+          if (inside(poly[k], a, b, c)) { hit = true; break; }
+        }
+        if (hit) continue;
+        tris.push(ia, ib, ic);
+        idx.splice(i, 1);
+        clipped = true;
+        break;
+      }
+      if (!clipped) break;
+    }
+    if (idx.length >= 3) tris.push(idx[0], idx[1], idx[2]);
+    return tris;
+  }
+
+  function pushRoof(buf, poly, y, hex) {
+    const tris = earTris(poly);
+    for (let i = 0; i < tris.length; i += 3) {
+      const a = poly[tris[i]], b = poly[tris[i + 1]], c = poly[tris[i + 2]];
+      pushTri(buf, [a.e, y, a.n], [b.e, y, b.n], [c.e, y, c.n], hex);
+    }
+  }
+
+  function pushWall(buf, a, b, y0, y1, hex) {
+    const A = [a.e, y0, a.n], B = [b.e, y0, b.n], C = [b.e, y1, b.n], D = [a.e, y1, a.n];
+    pushTri(buf, A, B, C, hex);
+    pushTri(buf, A, C, D, hex);
+  }
+
+  function pushWalls(buf, poly, y0, y1, hex) {
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const de = b.e - a.e;
+      const dn = b.n - a.n;
+      const len = Math.hypot(de, dn) || 1;
+      pushWall(buf, a, b, y0, y1, toneOf(hex, (dn / len) * SUN_E + (-de / len) * SUN_N));
+    }
+  }
+
+  function pushRibbon(buf, line, width, y, hex) {
+    if (line.length < 2) return;
+    const half = Math.max(0.6, width) * 0.5;
+    const sides = new Array(line.length);
+    for (let i = 0; i < line.length; i++) {
+      let de = 0, dn = 0;
+      if (i > 0) { de += line[i].e - line[i - 1].e; dn += line[i].n - line[i - 1].n; }
+      if (i < line.length - 1) { de += line[i + 1].e - line[i].e; dn += line[i + 1].n - line[i].n; }
+      const len = Math.hypot(de, dn) || 1;
+      const ox = -dn / len * half;
+      const oz = de / len * half;
+      sides[i] = [[line[i].e + ox, y, line[i].n + oz], [line[i].e - ox, y, line[i].n - oz]];
+    }
+    for (let i = 0; i < line.length - 1; i++) {
+      pushTri(buf, sides[i][0], sides[i + 1][0], sides[i + 1][1], hex);
+      pushTri(buf, sides[i][0], sides[i + 1][1], sides[i][1], hex);
+    }
+  }
+
+  function tileCorners(key) {
+    const bits = key.split("/");
+    const z = +bits[0], x = +bits[1], y = +bits[2];
+    const n = 2 ** z;
+    function latOf(ty) {
+      const k = Math.PI * (1 - 2 * ty / n);
+      return Math.atan(Math.sinh(k)) * 180 / Math.PI;
+    }
+    return {
+      west: x / n * 360 - 180,
+      east: (x + 1) / n * 360 - 180,
+      north: latOf(y),
+      south: latOf(y + 1)
+    };
+  }
+
+  function buildTileMesh(item) {
+    const pal = night ? NIGHT : DAY;
+    const buf = [];
+    if (item.tileKey) {
+      const box = tileCorners(item.tileKey);
+      const sw = toEN(box.west, box.south);
+      const se = toEN(box.east, box.south);
+      const ne = toEN(box.east, box.north);
+      const nw = toEN(box.west, box.north);
+      pushTri(buf, [sw.e, 0, sw.n], [se.e, 0, se.n], [ne.e, 0, ne.n], pal.land);
+      pushTri(buf, [sw.e, 0, sw.n], [ne.e, 0, ne.n], [nw.e, 0, nw.n], pal.land);
+    }
+    const greens = item.greens || [];
+    for (let i = 0; i < greens.length; i++) {
+      if (!greens[i].rings || !greens[i].rings[0]) continue;
+      const poly = ringEN(greens[i].rings[0], 3);
+      if (poly.length >= 3) pushRoof(buf, poly, 0.05, greens[i].kind === "wood" ? pal.wood : pal.park);
+    }
+    const water = item.water || [];
+    for (let i = 0; i < water.length; i++) {
+      if (!water[i][0]) continue;
+      const poly = ringEN(water[i][0], 4);
+      if (poly.length >= 3) pushRoof(buf, poly, 0.02, pal.water);
+    }
+    const ways = item.waterways || [];
+    for (let i = 0; i < ways.length; i++) {
+      const w = ways[i].cls === "river" ? 14 : ways[i].cls === "canal" ? 7 : 3;
+      pushRibbon(buf, ringEN(ways[i].pts, 3), w, 0.03, pal.water);
+    }
+    const roads = item.roads || [];
+    for (let i = 0; i < roads.length; i++) {
+      const main = roads[i].cls === "motorway" || roads[i].cls === "trunk" || roads[i].cls === "primary";
+      const hex = roads[i].cls === "path" ? pal.path : main ? pal.roadMain : pal.road;
+      pushRibbon(buf, ringEN(roads[i].pts, 2), roads[i].metres || 4, 0.08, hex);
+    }
+    const buildings = item.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      if (buf.length > 1600000) break;
+      const b = buildings[i];
+      const hex = buildingHex(b, pal);
+      const lit = sunTones(hex).lit;
+      const rings = b.rings || [];
+      for (let r = 0; r < rings.length; r++) {
+        if (rings[r].hole) continue;
+        const poly = ringEN(rings[r].pts, 1.4);
+        if (poly.length < 3) continue;
+        pushWalls(buf, poly, b.minH || 0, b.height || 8, hex);
+        pushRoof(buf, poly, b.height || 8, lit);
+      }
+    }
+    return new Float32Array(buf);
+  }
+
+  function streetTileList() {
+    const need = neededTiles();
+    const list = [];
+    let built = 0;
+    for (let i = 0; i < need.length; i++) {
+      const item = cache.get(tileKey(need[i]));
+      if (!item || item.error) continue;
+      if (!item.glMesh || item.meshNight !== night) {
+        if (built >= 1) continue;
+        dropGl(item);
+        const data = buildTileMesh(item);
+        if (data.length < 18) continue;
+        item.glMesh = uploadMesh(data);
+        item.meshNight = night;
+        built++;
+      }
+      if (item.glMesh) list.push(item.glMesh);
+    }
+    return list;
+  }
+
+  function addBox(buf, e, n, yaw, x0, x1, y0, y1, z0, z1, hex) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    function w(x, y, z) { return [e + c * z - s * x, y, n + s * z + c * x]; }
+    function facing(nx, ny, nz) {
+      return (c * nz - s * nx) * SUN_E + ny * SUN_H + (s * nz + c * nx) * SUN_N;
+    }
+    function face(nx, ny, nz, p0, p1, p2, p3) {
+      const col = toneOf(hex, facing(nx, ny, nz));
+      pushTri(buf, p0, p1, p2, col);
+      pushTri(buf, p0, p2, p3, col);
+    }
+    const p000 = w(x0, y0, z0), p100 = w(x1, y0, z0), p110 = w(x1, y1, z0), p010 = w(x0, y1, z0);
+    const p001 = w(x0, y0, z1), p101 = w(x1, y0, z1), p111 = w(x1, y1, z1), p011 = w(x0, y1, z1);
+    face(0, 0, -1, p000, p100, p110, p010);
+    face(0, 0, 1, p001, p011, p111, p101);
+    face(-1, 0, 0, p000, p010, p011, p001);
+    face(1, 0, 0, p100, p101, p111, p110);
+    face(0, 1, 0, p010, p110, p111, p011);
+  }
+
+  function pushPerson(buf, ped) {
+    const coat = ped.coat || "#d24a3a";
+    const hex = night ? coat : warmHex(coat);
+    const yaw = ped.angle || 0;
+    addBox(buf, ped.e, ped.n, yaw, -0.22, 0.22, 0, 1.05, -0.14, 0.14, hex);
+    addBox(buf, ped.e, ped.n, yaw, -0.16, 0.16, 1.05, 1.42, -0.12, 0.12, "#f1d0b4");
+  }
+
+  function pushCar(buf, car) {
+    const spec = carSpec(car);
+    const raw = car.color || "#888888";
+    const hex = night ? raw : warmHex(raw);
+    const len = spec.len / 2;
+    const wid = spec.wid / 2;
+    const skirt = spec.wheelR * 0.45;
+    const yaw = car.angle || 0;
+    addBox(buf, car.e, car.n, yaw, -wid, wid, 0.04, skirt, -len, len, shade(hex, 0.72));
+    addBox(buf, car.e, car.n, yaw, -wid, wid, skirt, spec.body, -len, len, hex);
+    if (spec.cabinH > 0) {
+      const cl = spec.cabinLen / 2;
+      const cw = spec.cabinWid / 2;
+      addBox(buf, car.e, car.n, yaw, -cw, cw, spec.body, spec.body + spec.cabinH, spec.cabin - cl, spec.cabin + cl, CAR.glass);
+    }
+    const wr = spec.wheelR;
+    const wz = len * 0.62;
+    addBox(buf, car.e, car.n, yaw, -wid - 0.02, -wid + 0.26, 0.02, wr, wz - 0.16, wz + 0.16, CAR.tyre);
+    addBox(buf, car.e, car.n, yaw, wid - 0.26, wid + 0.02, 0.02, wr, wz - 0.16, wz + 0.16, CAR.tyre);
+    addBox(buf, car.e, car.n, yaw, -wid - 0.02, -wid + 0.26, 0.02, wr, -wz - 0.16, -wz + 0.16, CAR.tyre);
+    addBox(buf, car.e, car.n, yaw, wid - 0.26, wid + 0.02, 0.02, wr, -wz - 0.16, -wz + 0.16, CAR.tyre);
+    if (spec.bar) {
+      const blink = ((performance.now() / 160) | 0) % 2 ? spec.markA : spec.markB;
+      addBox(buf, car.e, car.n, yaw, -0.38, 0.38, spec.body + spec.cabinH, spec.body + spec.cabinH + 0.14, spec.cabin - 0.1, spec.cabin + 0.1, blink);
+    }
+    if (spec.lamp) {
+      const y = spec.cabin + Math.min(0.2, spec.cabinLen * 0.12);
+      addBox(buf, car.e, car.n, yaw, -0.16, 0.16, spec.body + spec.cabinH, spec.body + spec.cabinH + 0.16, y, y + 0.22, spec.lamp);
+    }
+  }
+
+  function pushDisc(buf, e, n, r, y, hex) {
+    const seg = 12;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2;
+      const a1 = ((i + 1) / seg) * Math.PI * 2;
+      pushTri(buf, [e, y, n], [e + Math.cos(a0) * r, y, n + Math.sin(a0) * r], [e + Math.cos(a1) * r, y, n + Math.sin(a1) * r], hex);
+    }
+  }
+
+  function streetActors(buf) {
+    const reach2 = 400 * 400;
+    function close(e, n) {
+      const de = e - player.e, dn = n - player.n;
+      return de * de + dn * dn < reach2;
+    }
+    for (let i = 0; i < peds.length; i++) if (close(peds[i].e, peds[i].n)) pushPerson(buf, peds[i]);
+    for (let i = 0; i < officers.length; i++) if (close(officers[i].e, officers[i].n)) pushPerson(buf, officers[i]);
+    remotes.forEach(function (remote) {
+      if (performance.now() - remote.seen > 4000) return;
+      if (!close(remote.e, remote.n)) return;
+      if (remote.mode === "drive") pushCar(buf, remote);
+      else pushPerson(buf, remote);
+    });
+    for (let i = 0; i < cars.length; i++) if (close(cars[i].e, cars[i].n)) pushCar(buf, cars[i]);
+    if (player.mode === "drive" && ride) pushCar(buf, ride);
+    else pushPerson(buf, player);
+    for (let i = 0; i < bullets.length; i++) {
+      const b = bullets[i];
+      addBox(buf, b.e, b.n, 0, -0.06, 0.06, 1.0, 1.16, -0.06, 0.06, b.team === "police" ? "#f2c56b" : "#2a261f");
+    }
+    for (let i = 0; i < booms.length; i++) {
+      const b = booms[i];
+      const r = 0.5 + (0.45 - Math.min(0.45, b.life)) * 5;
+      addBox(buf, b.e, b.n, 0, -r, r, 0.2, 0.2 + r, -r, r, "#e26a32");
+    }
+  }
+
+  function streetEye() {
+    const blend = streetBlend();
+    const dist = 18 - blend * 12;
+    const yaw = camYaw - look.x * 0.012;
+    const fx = Math.cos(yaw);
+    const fz = Math.sin(yaw);
+    const eyeE = player.e - fx * dist;
+    const eyeN = player.n - fz * dist;
+    let h = 3.6 - blend * 1.3 + look.y * 0.03;
+    const geo = fromEN(eyeE, eyeN);
+    if (inBuilding(geo.lon, geo.lat)) h = Math.max(h, 28);
+    return {
+      eye: [eyeE, h, eyeN],
+      target: [player.e + fx * 4, 1.25, player.n + fz * 4]
+    };
+  }
+
+  function bindMesh(buf) {
+    const gl = streetGL;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(street.aPos);
+    gl.enableVertexAttribArray(street.aCol);
+    gl.vertexAttribPointer(street.aPos, 3, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(street.aCol, 3, gl.FLOAT, false, 24, 12);
+  }
+
+  function drawStreet() {
+    const gl = streetGL;
+    if (!gl || !street || gl.isContextLost()) return;
+    const pal = night ? NIGHT : DAY;
+    const fog = hexVec(pal.fog);
+    const cam3 = streetEye();
+    const proj = perspective(55 * Math.PI / 180, bufW / Math.max(1, bufH), 0.3, 700);
+    const view = lookAt(cam3.eye, cam3.target, [0, 1, 0]);
+    gl.viewport(0, 0, streetCanvas.width, streetCanvas.height);
+    gl.clearColor(fog[0], fog[1], fog[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(street.prog);
+    gl.uniformMatrix4fv(street.uProj, false, proj);
+    gl.uniformMatrix4fv(street.uView, false, view);
+    gl.uniform3f(street.uEye, cam3.eye[0], cam3.eye[1], cam3.eye[2]);
+    gl.uniform3f(street.uFog, fog[0], fog[1], fog[2]);
+    gl.uniform1f(street.uNear, 80);
+    gl.uniform1f(street.uFar, 360);
+    const meshes = streetTileList();
+    for (let i = 0; i < meshes.length; i++) {
+      bindMesh(meshes[i].buf);
+      gl.drawArrays(gl.TRIANGLES, 0, meshes[i].count);
+    }
+    const actors = [];
+    pushDisc(actors, player.e, player.n, 420, -0.35, pal.land);
+    streetActors(actors);
+    const data = new Float32Array(actors);
+    gl.bindBuffer(gl.ARRAY_BUFFER, street.actors);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    bindMesh(street.actors);
+    gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
+  }
+
+  function draw() {
+    syncCamera();
+    const pal = night ? NIGHT : DAY;
+    if (streetOn()) {
+      streetCanvas.hidden = false;
+      try {
+        drawStreet();
+      } catch (err) {
+        streetFail = String(err && err.message ? err.message : err);
+        streetDead = true;
+        streetCanvas.hidden = true;
+      }
+      if (!streetDead) {
+        drawMini();
+        return;
+      }
+    } else streetCanvas.hidden = true;
+    sharp(ctx);
+    if (cityCanvas.width !== bufW || cityCanvas.height !== bufH) {
+      cityCanvas.width = bufW;
+      cityCanvas.height = bufH;
+      cityStamp = "";
+    }
+    sharp(cityCtx);
+    const key = cityKey();
+    if (key !== cityStamp) {
+      const main = ctx;
+      ctx = cityCtx;
+      try { paintCity(pal); }
+      finally { ctx = main; }
+      cityStamp = key;
+    }
+    ctx.globalAlpha = 1;
+    sharp(ctx);
+    ctx.drawImage(cityCanvas, 0, 0);
+    drawActorsOnTop(pal);
     drawMini();
   }
 
@@ -4032,6 +5147,7 @@
     bufH = Math.max(2, Math.round(window.innerHeight / PIXEL));
     canvas.width = bufW;
     canvas.height = bufH;
+    resizeStreet();
     scale = clampScale(scale);
     clampCam();
     updateTiles();
@@ -4137,8 +5253,53 @@
     window.addEventListener("resize", resize);
   }
 
+  // DEBUG TELEPORT. Delete this function and the installDebugTeleport() call in boot().
+  function installDebugTeleport() {
+    function clearSpot(e, n) {
+      const g = fromEN(e, n);
+      if (!inside(g.lon, g.lat)) return false;
+      if (inBuilding(g.lon, g.lat)) return false;
+      if (inWater(g.lon, g.lat) && !nearestSeg(e, n, 12, false)) return false;
+      return true;
+    }
+    function landing(cssX, cssY) {
+      const m = screenToMap(cssX, cssY);
+      const g = toLonLat(m.x, m.y);
+      const spot = toEN(g.lon, g.lat);
+      if (clearSpot(spot.e, spot.n)) return spot;
+      if (!inBuilding(g.lon, g.lat)) return null;
+      for (let r = 4; r <= 120; r += 4) {
+        const steps = Math.max(8, Math.round(r * 0.8));
+        for (let i = 0; i < steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const e = spot.e + Math.cos(a) * r;
+          const n = spot.n + Math.sin(a) * r;
+          if (clearSpot(e, n)) return { e: e, n: n };
+        }
+      }
+      return null;
+    }
+    canvas.addEventListener("contextmenu", function (e) {
+      e.preventDefault();
+      const p = localPoint(e);
+      const spot = landing(p.x, p.y);
+      if (!spot) return;
+      if (!started) beginGame();
+      if (player.mode === "drive") dropCar();
+      player.e = spot.e;
+      player.n = spot.n;
+      player.speed = 0;
+      const here = enToMap(player.e, player.n);
+      cam.x = here.x + look.x;
+      cam.y = here.y + look.y;
+      clampCam();
+      scheduleHash();
+    });
+  }
+
   function boot() {
     bind();
+    installDebugTeleport();
     bindGame();
     resize();
     const hash = readHash();
