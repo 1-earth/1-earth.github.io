@@ -8,21 +8,21 @@
     <link rel="stylesheet" href="Portfolio/portfolio.css">
     <link rel="preload" href="Portfolio/static/7DAYSCANVAS.mp4" as="video" type="video/mp4">
     <link rel="canonical" href="https://www.1-earth.world/MUSIC.html">
-    <meta name="description" content="Stream recent music by George Symonds, including 7 Days and Me Myself &amp; I, on Spotify, Apple Music, and Deezer.">
+    <meta name="description" content="Stream recent music by George Symonds, including 7 Days, Me Myself &amp; I, and The Raw Tapes, Vol. 1, on Spotify, Apple Music, and Deezer.">
     <meta name="author" content="George Symonds">
     <meta name="theme-color" content="#0e0e0e">
 
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="ONE EARTH PRODUCTIONS">
     <meta property="og:title" content="Recent Music — George Symonds">
-    <meta property="og:description" content="Stream recent music by George Symonds, including 7 Days and Me Myself &amp; I, on Spotify, Apple Music, and Deezer.">
+    <meta property="og:description" content="Stream recent music by George Symonds, including 7 Days, Me Myself &amp; I, and The Raw Tapes, Vol. 1, on Spotify, Apple Music, and Deezer.">
     <meta property="og:url" content="https://www.1-earth.world/MUSIC.html">
     <meta property="og:image" content="https://www.1-earth.world/Portfolio/static/img/7-days-cover.jpg">
     <meta property="og:image:alt" content="7 Days cover art. George Symonds.">
 
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Recent Music — George Symonds">
-    <meta name="twitter:description" content="Stream recent music by George Symonds, including 7 Days and Me Myself &amp; I, on Spotify, Apple Music, and Deezer.">
+    <meta name="twitter:description" content="Stream recent music by George Symonds, including 7 Days, Me Myself &amp; I, and The Raw Tapes, Vol. 1, on Spotify, Apple Music, and Deezer.">
     <meta name="twitter:image" content="https://www.1-earth.world/Portfolio/static/img/7-days-cover.jpg">
     <meta name="twitter:image:alt" content="7 Days cover art. George Symonds.">
 
@@ -55,6 +55,16 @@
                     "@type": "MusicRecording",
                     "name": "Me Myself & I",
                     "image": "https://www.1-earth.world/static/images/images/MeMyself%26ICOVER.png",
+                    "byArtist": { "@type": "Person", "name": "George Symonds" }
+                }
+            },
+            {
+                "@type": "ListItem",
+                "position": 3,
+                "item": {
+                    "@type": "MusicAlbum",
+                    "name": "The Raw Tapes, Vol. 1",
+                    "image": "https://www.1-earth.world/Portfolio/static/img/raw-tapes-vol-1-cover.jpg",
                     "byArtist": { "@type": "Person", "name": "George Symonds" }
                 }
             }
@@ -223,6 +233,15 @@
         }
 
         @media (max-width: 768px) {
+            .carousel {
+                width: 100vw;
+                margin-left: calc(50% - 50vw);
+            }
+
+            .carousel-viewport {
+                width: 100%;
+            }
+
             .carousel-arrow {
                 top: 86px;
                 width: 32px;
@@ -233,11 +252,26 @@
             }
 
             .carousel-arrow--prev {
-                left: 0;
+                left: 8px;
             }
 
             .carousel-arrow--next {
-                right: 0;
+                right: 8px;
+            }
+        }
+
+        @media (min-width: 769px) {
+            .music-page {
+                width: min(100% - 64px, 780px);
+            }
+
+            .carousel-track > .release {
+                flex: 0 0 62%;
+                width: 62%;
+            }
+
+            .carousel-track > .release[aria-hidden="true"] {
+                opacity: 0.45;
             }
         }
 
@@ -248,18 +282,30 @@
             margin: 0 auto 16px;
         }
 
+        .release-meta {
+            box-sizing: border-box;
+            min-height: 11rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: center;
+        }
+
         .release h2 {
             margin: 0;
             font-size: 2.4rem;
             font-weight: bold;
             letter-spacing: 0.01em;
             line-height: 1.1;
+            max-width: 100%;
         }
 
         .artist {
             margin: 10px 0 0;
             font-size: 0.6rem;
+            line-height: 1.35;
             color: #d0d0d0;
+            max-width: 100%;
         }
 
         .streams {
@@ -384,6 +430,10 @@
         }
 
         @media (max-width: 768px) {
+            .release-meta {
+                min-height: 7rem;
+            }
+
             .release h2 {
                 font-size: 2rem;
             }
@@ -396,6 +446,9 @@
     </div>
     <div class="video-background" data-bg="1">
         <video data-src="Portfolio/static/MMICANVAS.mp4" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+    </div>
+    <div class="video-background" data-bg="2">
+        <video data-src="Portfolio/static/7DAYSCANVAS.mp4" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
     </div>
     <div class="video-overlay" aria-hidden="true"></div>
 
@@ -411,8 +464,10 @@
                 <div class="carousel-track" data-carousel-track>
         <article class="release" id="7-days">
             <img class="cover" src="Portfolio/static/img/7-days-cover.jpg" width="800" height="800" alt="7 Days cover art. George Symonds.">
-            <h2>7 Days</h2>
-            <p class="artist">ft. Vicky Kosasie, Jesse Ayo & Macz Payne</p>
+            <div class="release-meta">
+                <h2>7 Days</h2>
+                <p class="artist">ft. Vicky Kosasie, Jesse Ayo & Macz Payne</p>
+            </div>
             <ul class="streams">
                 <li>
                     <iframe class="youtube-video" width="560" height="315" src="https://www.youtube.com/embed/bTXHBBtAm1U?si=8TobIfPiHiFndw_v&amp;enablejsapi=1" title="7 Days — YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
@@ -449,8 +504,10 @@
 
         <article class="release" id="me-myself-and-i">
             <img class="cover" src="static/images/images/MeMyself%26ICOVER.png" width="800" height="800" alt="Me Myself &amp; I cover art. George Symonds.">
-            <h2>Me Myself &amp; I</h2>
-            <p class="artist">George Symonds</p>
+            <div class="release-meta">
+                <h2>Me Myself &amp; I</h2>
+                <p class="artist">George Symonds</p>
+            </div>
             <ul class="streams">
                 <li>
                     <iframe class="youtube-video" width="560" height="315" src="https://www.youtube.com/embed/MPFPyzynmEc?si=4EqPPZ-xcNkRcwez&amp;enablejsapi=1" title="Me Myself &amp; I — YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
@@ -475,6 +532,46 @@
                 </li>
                 <li>
                     <a class="stream-link" href="https://www.deezer.com/album/1131035101" target="_blank" rel="noopener noreferrer">
+                        <span class="stream-brand">
+                            <img src="Portfolio/static/img/deezer.png" alt="" width="32" height="32">
+                            Deezer
+                        </span>
+                        <span class="stream-play"><span class="play-icon" aria-hidden="true"></span>Play</span>
+                    </a>
+                </li>
+            </ul>
+        </article>
+
+        <article class="release" id="raw-tapes-vol-1">
+            <img class="cover" src="Portfolio/static/img/raw-tapes-vol-1-cover.jpg" width="800" height="800" alt="The Raw Tapes, Vol. 1 cover art. George Symonds.">
+            <div class="release-meta">
+                <h2>The Raw Tapes Vol. 1</h2>
+                <p class="artist">George Symonds, BETI, Cap1talA, Jesse Ayo, Macz Payne & Vicky Kosasie</p>
+            </div>
+            <ul class="streams">
+                <li>
+                    <iframe class="youtube-video" width="560" height="315" src="https://www.youtube.com/embed/MSrsGC-1x4g?enablejsapi=1" title="The Raw Tapes, Vol. 1 — YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                </li>
+                <li>
+                    <a class="stream-link" href="https://open.spotify.com/album/3TQbit37eKNKtTbD8b7GAE" target="_blank" rel="noopener noreferrer">
+                        <span class="stream-brand">
+                            <img src="Portfolio/static/img/spotify.svg" alt="" width="32" height="32">
+                            Spotify
+                        </span>
+                        <span class="stream-play"><span class="play-icon" aria-hidden="true"></span>Play</span>
+                    </a>
+                </li>
+                <li>
+                    <a class="stream-link" href="https://music.apple.com/us/album/the-raw-tapes-vol-1/6822220131" target="_blank" rel="noopener noreferrer">
+                        <span class="stream-brand">
+                            <img src="Portfolio/static/img/apple-music.svg" alt="" width="32" height="32">
+                            Apple Music
+                        </span>
+                        <span class="stream-play"><span class="play-icon" aria-hidden="true"></span>Play</span>
+                    </a>
+                </li>
+                <li>
+                    <a class="stream-link" href="https://www.deezer.com/album/1120209762" target="_blank" rel="noopener noreferrer">
                         <span class="stream-brand">
                             <img src="Portfolio/static/img/deezer.png" alt="" width="32" height="32">
                             Deezer
