@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GTA711 — City Builder</title>
+  <script src="city-format.js"></script>
+  <script src="city-data.js"></script>
+  <style>
+    :root {
+      --bg: #0d1017;
+      --panel: #141925;
+      --ink: #f4efe4;
+      --muted: #9aa6bd;
+      --line: rgba(255,255,255,0.14);
+      --gold: #ffcf57;
+      --red: #d8412f;
+      --ok: #2dff7a;
+      --bad: #ff4d6d;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font-family: "Avenir Next Condensed", "Arial Narrow", sans-serif; color: var(--ink); background: var(--bg); }
+    body { display: grid; grid-template-columns: 280px 1fr; grid-template-rows: auto 1fr; height: 100%; }
+    header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #10141e; border-bottom: 1px solid var(--line); }
+    header h1 { margin: 0; font-size: 22px; letter-spacing: 0.08em; color: var(--gold); }
+    .header-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    button, .file-btn, .link-game {
+      font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink); padding: 7px 10px;
+      border: 1px solid var(--line); background: #1b2230; cursor: pointer; text-decoration: none; display: inline-block;
+    }
+    button.active, .prefab-btn.active, .spawn-btn.active { border-color: var(--gold); color: var(--gold); }
+    button:disabled { opacity: 0.4; cursor: default; }
+    .file-btn input { display: none; }
+    aside { overflow: auto; padding: 12px; background: var(--panel); border-right: 1px solid var(--line); }
+    .section { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+    .section h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.14em; color: var(--muted); }
+    .tool-grid, .prefab-grid, .spawn-grid { display: grid; gap: 6px; }
+    .tool-grid { grid-template-columns: 1fr 1fr; }
+    .prefab-grid, .spawn-grid { grid-template-columns: 1fr 1fr; }
+    .prefab-btn, .spawn-btn { display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; }
+    .swatch { width: 16px; height: 16px; border: 1px solid rgba(255,255,255,0.25); flex-shrink: 0; }
+    .hint { font-size: 12px; line-height: 1.4; color: var(--muted); margin: 6px 0 0; }
+    .status-line { font-size: 13px; margin: 4px 0; }
+    .status-line.ok { color: var(--ok); }
+    .status-line.bad { color: var(--bad); }
+    label.row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 4px 0; }
+    input[type="range"], select, input[type="number"] { width: 100%; }
+    main { position: relative; min-width: 0; min-height: 0; background: #0a0d13; overflow: hidden; }
+    #mapCanvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+    .hud { position: absolute; left: 10px; bottom: 10px; padding: 8px 10px; background: rgba(10,12,18,0.82); border: 1px solid var(--line); font-size: 12px; pointer-events: none; max-width: min(520px, calc(100% - 20px)); }
+    .toast { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: rgba(10,12,18,0.92); border: 1px solid var(--line); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.2s ease; z-index: 5; }
+    .toast.show { opacity: 1; }
+    kbd { display: inline-block; padding: 0 4px; border: 1px solid var(--line); background: rgba(255,255,255,0.08); font-size: 11px; }
+    @media (max-width: 640px) {
+      body { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+      aside { border-right: none; border-bottom: 1px solid var(--line); max-height: 34vh; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>GTA711 CITY BUILDER</h1>
+    <div class="header-actions">
+      <button type="button" id="btnUndo">Undo</button>
+      <button type="button" id="btnRedo">Redo</button>
+      <label class="file-btn">Import<input type="file" id="importFile" accept=".js,.json,application/json,text/javascript"></label>
+      <button type="button" id="btnExport">Export city-data.js</button>
+      <button type="button" id="btnReload">Load city-data.js</button>
+      <a class="link-game" href="index.html">Open game</a>
+    </div>
+  </header>
+  <aside>
+    <div class="section">
+      <h2>MODE</h2>
+      <div class="tool-grid">
+        <button type="button" data-mode="paint" class="active">Paint road</button>
+        <button type="button" data-mode="erase">Erase road</button>
+        <button type="button" data-mode="eyedrop">Eyedrop</button>
+        <button type="button" data-mode="fill">Flood fill</button>
+        <button type="button" data-mode="rect">Rectangle fill</button>
+        <button type="button" data-mode="stamp">Stamp prefab</button>
+        <button type="button" data-mode="select">Select / move</button>
+        <button type="button" data-mode="spawn">Spawn markers</button>
+      </div>
+      <p class="hint">Rectangle: drag a box. Select: click a prefab, drag to move, <kbd>Del</kbd> to remove, <kbd>R</kbd> to rotate lamps/benches.</p>
+    </div>
+    <div class="section">
+      <h2>ROAD BRUSH</h2>
+      <label class="row">Brush size: <strong id="brushVal">9</strong> cells</label>
+      <input type="range" id="brushRange" min="1" max="15" value="9">
+      <p class="hint">Roads are 4×4 voxel cells. Size 9 matches the original streets. Sidewalks and lane lines are generated from painted roads.</p>
+    </div>
+    <div class="section">
+      <h2>PREFABS</h2>
+      <div class="prefab-grid" id="prefabPalette"></div>
+      <label class="row">Building style</label>
+      <select id="styleSel"></select>
+      <label class="row">Floors <strong id="floorVal">3</strong></label>
+      <input type="range" id="floorRange" min="1" max="6" value="3">
+      <label class="row">Width <input type="number" id="bldgW" min="16" max="76" value="32"></label>
+      <label class="row">Depth <input type="number" id="bldgD" min="16" max="76" value="32"></label>
+    </div>
+    <div class="section">
+      <h2>SPAWNS</h2>
+      <div class="spawn-grid" id="spawnPalette"></div>
+      <p class="hint">Player spawn must sit on walkable ground. Parked cars and crates are optional markers.</p>
+    </div>
+    <div class="section">
+      <h2>VIEW</h2>
+      <div class="tool-grid">
+        <button type="button" id="btnZoomIn">Zoom +</button>
+        <button type="button" id="btnZoomOut">Zoom −</button>
+        <button type="button" id="btnZoomReset">Reset view</button>
+        <button type="button" id="btnClearAutosave">Clear autosave</button>
+        <button type="button" id="btnToggleSignals" class="active">Signal preview</button>
+      </div>
+      <p class="hint">Scroll to zoom (fit entire city when zoomed out). Middle-drag / Alt-drag / right-drag to pan. Keys + / − / 0 reset view.</p>
+    </div>
+    <div class="section">
+      <h2>STATUS</h2>
+      <div class="status-line" id="statusCursor">Cell —</div>
+      <div class="status-line" id="statusTool">Tool —</div>
+      <div class="status-line ok" id="statusValid">Map valid</div>
+      <div class="status-line" id="statusSignals">Signals —</div>
+      <div class="status-line" id="statusSave">Autosave ready</div>
+    </div>
+  </aside>
+  <main>
+    <canvas id="mapCanvas"></canvas>
+    <div class="toast" id="toast"></div>
+    <div class="hud" id="hud">Paint roads, stamp prefabs, place the player · Export downloads city-data.js · Drop it in the v2 folder</div>
+  </main>
+  <script>
+    (function () {
+      const City = window.GTA711City;
+      if (!City) { alert('city-format.js missing'); return; }
+      const SIZE = City.SIZE;
+      const CELL = 4;
+      const STORAGE_KEY = 'gta711-city-editor-v1';
+      const MAX_HISTORY = 60;
+      const SPAWNS = [
+        { id: 'player', name: 'Player', color: '#ffcf57' },
+        { id: 'park', name: 'Parked car', color: '#d8d8d8' },
+        { id: 'crate', name: 'Ammo crate', color: '#ffe08a' }
+      ];
+
+      const canvas = document.getElementById('mapCanvas');
+      const ctx = canvas.getContext('2d');
+      const toastEl = document.getElementById('toast');
+      const statusCursor = document.getElementById('statusCursor');
+      const statusTool = document.getElementById('statusTool');
+      const statusValid = document.getElementById('statusValid');
+      const statusSave = document.getElementById('statusSave');
+
+      let map = City.emptyMap();
+      let roads = [];
+      let mode = 'paint';
+      let prefabBrush = 'building';
+      let spawnBrush = 'player';
+      let brushSize = 9;
+      let selected = -1;
+      let history = [];
+      let historyIndex = -1;
+      let painting = false;
+      let panDrag = null;
+      let hover = { x: -1, y: -1 };
+      let autosaveTimer = null;
+      let rectStart = null;
+      let rectNow = null;
+      let dragPrefab = null;
+      let analysis = null;
+      const camera = { x: 0, y: 0, zoom: 1, minZoom: 0.2, maxZoom: 10 };
+
+      function toast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => toastEl.classList.remove('show'), 2200);
+      }
+
+      function roadsToRows() {
+        const rows = [];
+        for (let y = 0; y < SIZE; y++) {
+          let line = '';
+          for (let x = 0; x < SIZE; x++) line += roads[y][x];
+          rows.push(line);
+        }
+        return rows;
+      }
+
+      function currentMap() {
+        return {
+          version: 1,
+          size: City.SIZE,
+          cell: City.CELL,
+          world: City.WORLD,
+          roads: roadsToRows(),
+          prefabs: JSON.parse(JSON.stringify(map.prefabs)),
+          player: { x: map.player.x, y: map.player.y },
+          parks: JSON.parse(JSON.stringify(map.parks)),
+          crates: JSON.parse(JSON.stringify(map.crates))
+        };
+      }
+
+      function cloneState() { return JSON.stringify(currentMap()); }
+
+      function applyMap(data) {
+        map = City.cloneMap(data);
+        roads = map.roads.map(r => String(r).split(''));
+        selected = -1;
+        refreshAnalysis();
+        scheduleDraw();
+      }
+
+      function applyState(snap) { applyMap(JSON.parse(snap)); }
+
+      function refreshAnalysis() {
+        analysis = City.analyse(currentMap());
+        refreshValidation();
+      }
+
+      let showSignals = true;
+      const statusSignals = document.getElementById('statusSignals');
+
+      function refreshValidation() {
+        const result = City.validate(currentMap());
+        const plan = analysis ? City.planTrafficSignals(analysis) : { signals: [], crosswalks: [], warnings: [] };
+        if (statusSignals) {
+          statusSignals.textContent = plan.signals.length + ' signals · ' + plan.crosswalks.length + ' crosswalk cells' +
+            (plan.warnings.length ? ' · ' + plan.warnings.length + ' warning(s)' : '');
+          statusSignals.className = 'status-line ok';
+          statusSignals.title = plan.warnings.length ? plan.warnings.join('\n') : '';
+        }
+        if (result.ok) {
+          statusValid.textContent = 'Map valid · ' + analysis.junctions.length + ' junctions';
+          statusValid.className = 'status-line ok';
+        } else {
+          statusValid.textContent = 'Invalid: ' + result.errors[0];
+          statusValid.className = 'status-line bad';
+        }
+        return result;
+      }
+
+      function pushHistory() {
+        const snap = cloneState();
+        if (historyIndex >= 0 && history[historyIndex] === snap) return;
+        history = history.slice(0, historyIndex + 1);
+        history.push(snap);
+        if (history.length > MAX_HISTORY) history.shift();
+        historyIndex = history.length - 1;
+        updateUndoButtons();
+      }
+
+      function undo() {
+        if (historyIndex <= 0) return;
+        historyIndex--;
+        applyState(history[historyIndex]);
+        queueAutosave();
+        updateUndoButtons();
+      }
+
+      function redo() {
+        if (historyIndex >= history.length - 1) return;
+        historyIndex++;
+        applyState(history[historyIndex]);
+        queueAutosave();
+        updateUndoButtons();
+      }
+
+      function updateUndoButtons() {
+        document.getElementById('btnUndo').disabled = historyIndex <= 0;
+        document.getElementById('btnRedo').disabled = historyIndex >= history.length - 1;
+      }
+
+      function queueAutosave() {
+        statusSave.textContent = 'Saving…';
+        clearTimeout(autosaveTimer);
+        autosaveTimer = setTimeout(() => {
+          try {
+            localStorage.setItem(STORAGE_KEY, cloneState());
+            statusSave.textContent = 'Autosaved ' + new Date().toLocaleTimeString();
+          } catch (err) {
+            statusSave.textContent = 'Autosave failed';
+          }
+        }, 350);
+      }
+
+      function loadFromBlueprint() {
+        if (typeof GTA711_CITY === 'undefined' || !GTA711_CITY.roads) {
+          toast('city-data.js not loaded');
+          applyMap(City.emptyMap());
+          map.roads = City.defaultRoadGrid();
+          roads = map.roads.map(r => r.split(''));
+          refreshAnalysis();
+          return;
+        }
+        const check = City.validate(GTA711_CITY);
+        if (!check.ok) {
+          console.error(check.errors);
+          toast('city-data.js invalid — see console');
+        }
+        applyMap(GTA711_CITY);
+      }
+
+      function tryRestoreAutosave() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return false;
+          applyState(raw);
+          toast('Restored autosave');
+          return true;
+        } catch (_) { return false; }
+      }
+
+      function setMode(next) {
+        mode = next;
+        document.querySelectorAll('[data-mode]').forEach(btn => btn.classList.toggle('active', btn.getAttribute('data-mode') === mode));
+        updateToolStatus();
+      }
+
+      function setPrefab(id) {
+        prefabBrush = id;
+        document.querySelectorAll('.prefab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.prefab === prefabBrush));
+        setMode('stamp');
+      }
+
+      function setSpawnBrush(id) {
+        spawnBrush = id;
+        document.querySelectorAll('.spawn-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.spawn === spawnBrush));
+        setMode('spawn');
+      }
+
+      function updateToolStatus() {
+        statusTool.textContent = 'Mode ' + mode + ' · brush ' + brushSize + (mode === 'stamp' ? ' · ' + prefabBrush : '');
+      }
+
+      function buildPalettes() {
+        const prefabRoot = document.getElementById('prefabPalette');
+        City.PREFAB_ORDER.forEach(id => {
+          const def = City.PREFABS[id];
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'prefab-btn' + (id === prefabBrush ? ' active' : '');
+          btn.dataset.prefab = id;
+          btn.innerHTML = '<span class="swatch" style="background:' + def.color + '"></span><span>' + def.name + '</span>';
+          btn.addEventListener('click', () => setPrefab(id));
+          prefabRoot.appendChild(btn);
+        });
+        const styleSel = document.getElementById('styleSel');
+        City.STYLES.forEach(st => {
+          const opt = document.createElement('option');
+          opt.value = st; opt.textContent = st;
+          styleSel.appendChild(opt);
+        });
+        const spawnRoot = document.getElementById('spawnPalette');
+        SPAWNS.forEach(s => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'spawn-btn' + (s.id === spawnBrush ? ' active' : '');
+          btn.dataset.spawn = s.id;
+          btn.innerHTML = '<span class="swatch" style="background:' + s.color + '"></span><span>' + s.name + '</span>';
+          btn.addEventListener('click', () => setSpawnBrush(s.id));
+          spawnRoot.appendChild(btn);
+        });
+      }
+
+      function inBounds(x, y) { return City.inCell(x, y); }
+
+      function paintDisk(cx, cy, ch) {
+        const r = Math.max(0, (brushSize - 1) / 2);
+        const r2 = r * r + 0.2;
+        let changed = false;
+        for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
+          for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
+            if (!inBounds(x, y)) continue;
+            const dx = x - cx, dy = y - cy;
+            if (dx * dx + dy * dy > r2) continue;
+            if (roads[y][x] !== ch) { roads[y][x] = ch; changed = true; }
+          }
+        }
+        return changed;
+      }
+
+      function floodFill(sx, sy) {
+        if (!inBounds(sx, sy)) return false;
+        const target = roads[sy][sx];
+        const next = mode === 'erase' ? '.' : 'R';
+        if (target === next) return false;
+        const stack = [[sx, sy]];
+        const seen = new Set();
+        let changed = false;
+        while (stack.length) {
+          const [x, y] = stack.pop();
+          const key = x + ',' + y;
+          if (seen.has(key) || !inBounds(x, y) || roads[y][x] !== target) continue;
+          seen.add(key);
+          roads[y][x] = next;
+          changed = true;
+          stack.push([x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]);
+        }
+        return changed;
+      }
+
+      function fillRect(x0, y0, x1, y1) {
+        const minX = Math.max(0, Math.min(x0, x1));
+        const maxX = Math.min(SIZE - 1, Math.max(x0, x1));
+        const minY = Math.max(0, Math.min(y0, y1));
+        const maxY = Math.min(SIZE - 1, Math.max(y0, y1));
+        const ch = mode === 'erase' ? '.' : 'R';
+        let changed = false;
+        for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+          if (roads[y][x] !== ch) { roads[y][x] = ch; changed = true; }
+        }
+        return changed;
+      }
+
+      function worldFromCell(c) { return c.x * City.CELL; }
+
+      function hitPrefab(wx, wy) {
+        for (let i = map.prefabs.length - 1; i >= 0; i--) {
+          const b = City.prefabBounds(map.prefabs[i]);
+          if (wx >= b.x0 && wy >= b.y0 && wx < b.x1 && wy < b.y1) return i;
+        }
+        return -1;
+      }
+
+      function makePrefab(wx, wy) {
+        const p = { t: prefabBrush, x: wx, y: wy, seed: (Math.random() * 1e9) | 0 };
+        if (prefabBrush === 'building') {
+          p.w = Math.max(16, Math.min(76, Number(document.getElementById('bldgW').value) || 32));
+          p.d = Math.max(16, Math.min(76, Number(document.getElementById('bldgD').value) || 32));
+          p.fl = Number(document.getElementById('floorRange').value) || 3;
+          p.st = document.getElementById('styleSel').value || 'brick';
+        }
+        if (prefabBrush === 'tree') p.big = false;
+        if (prefabBrush === 'lamp') { p.dx = 0; p.dy = -1; }
+        if (prefabBrush === 'bench') p.vert = false;
+        return p;
+      }
+
+      function overlapsRoad(p) {
+        const b = City.prefabBounds(p);
+        const def = City.PREFABS[p.t];
+        if (!def || !def.solid) return false;
+        for (let y = b.y0; y < b.y1; y += City.CELL) {
+          for (let x = b.x0; x < b.x1; x += City.CELL) {
+            if (City.roadAt(analysis.roads, City.worldToCell(x), City.worldToCell(y))) return true;
+          }
+        }
+        return false;
+      }
+
+      function placeSpawn(cell) {
+        const wx = cell.x * City.CELL + 2, wy = cell.y * City.CELL + 2;
+        if (spawnBrush === 'player') map.player = { x: wx, y: wy };
+        else if (spawnBrush === 'park') map.parks.push({ x: wx, y: wy, a: 0 });
+        else map.crates.push({ x: wx, y: wy });
+        return true;
+      }
+
+      function applyAt(cell) {
+        if (mode === 'eyedrop') {
+          if (inBounds(cell.x, cell.y)) {
+            const hit = hitPrefab(cell.x * City.CELL + 1, cell.y * City.CELL + 1);
+            if (hit >= 0) setPrefab(map.prefabs[hit].t);
+            else setMode(roads[cell.y][cell.x] === 'R' ? 'paint' : 'erase');
+          }
+          return false;
+        }
+        if (mode === 'erase') return paintDisk(cell.x, cell.y, '.');
+        if (mode === 'fill') return floodFill(cell.x, cell.y);
+        if (mode === 'rect') return false;
+        if (mode === 'spawn') return placeSpawn(cell);
+        if (mode === 'stamp') {
+          const p = makePrefab(worldFromCell(cell), cell.y * City.CELL);
+          map.prefabs.push(p);
+          selected = map.prefabs.length - 1;
+          if (overlapsRoad(p)) toast('Prefab overlaps a road');
+          return true;
+        }
+        if (mode === 'select') {
+          selected = hitPrefab(cell.x * City.CELL + 1, cell.y * City.CELL + 1);
+          if (selected >= 0) dragPrefab = { i: selected, ox: cell.x * City.CELL - map.prefabs[selected].x, oy: cell.y * City.CELL - map.prefabs[selected].y };
+          return false;
+        }
+        return paintDisk(cell.x, cell.y, 'R');
+      }
+
+      function screenToCell(sx, sy) {
+        const rect = canvas.getBoundingClientRect();
+        const x = (sx - rect.left - camera.x) / camera.zoom;
+        const y = (sy - rect.top - camera.y) / camera.zoom;
+        return { x: Math.floor(x / CELL), y: Math.floor(y / CELL) };
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rect = canvas.getBoundingClientRect();
+        canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        scheduleDraw();
+      }
+
+      let drawQueued = false;
+      function scheduleDraw() {
+        if (drawQueued) return;
+        drawQueued = true;
+        requestAnimationFrame(() => { drawQueued = false; draw(); });
+      }
+
+      function draw() {
+        const rect = canvas.getBoundingClientRect();
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.save();
+        ctx.translate(camera.x, camera.y);
+        ctx.scale(camera.zoom, camera.zoom);
+        ctx.fillStyle = '#1b3a22';
+        ctx.fillRect(0, 0, SIZE * CELL, SIZE * CELL);
+
+        if (analysis) {
+          for (let y = 0; y < SIZE; y++) {
+            for (let x = 0; x < SIZE; x++) {
+              const i = City.cellIndex(x, y);
+              if (analysis.sidewalk[i]) {
+                ctx.fillStyle = '#9c988f';
+                ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+              }
+            }
+          }
+          for (let y = 0; y < SIZE; y++) {
+            for (let x = 0; x < SIZE; x++) {
+              if (roads[y][x] !== 'R') continue;
+              ctx.fillStyle = analysis.juncMask[City.cellIndex(x, y)] ? '#3a3d46' : '#44464d';
+              ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+            }
+          }
+          ctx.fillStyle = '#ffcf57';
+          analysis.junctions.forEach(j => {
+            ctx.beginPath();
+            ctx.arc(j.cx * CELL + 2, j.cy * CELL + 2, 2.4, 0, Math.PI * 2);
+            ctx.fill();
+          });
+          if (showSignals && City.planTrafficSignals) {
+            const plan = City.planTrafficSignals(analysis);
+            plan.crosswalks.forEach(cw => {
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+              ctx.fillRect(cw.cx * CELL + 0.6, cw.cy * CELL + 0.6, CELL - 1.2, CELL - 1.2);
+            });
+            plan.signals.forEach(s => {
+              ctx.fillStyle = '#5ce1ff';
+              ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+              ctx.lineWidth = 1 / camera.zoom;
+              ctx.beginPath();
+              ctx.arc(s.cx * CELL + 2, s.cy * CELL + 2, 2.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            });
+          }
+        }
+
+        map.prefabs.forEach((p, i) => {
+          const def = City.PREFABS[p.t] || City.PREFABS.building;
+          const b = City.prefabBounds(p);
+          ctx.fillStyle = def.color;
+          ctx.globalAlpha = 0.85;
+          ctx.fillRect(b.x0 / City.CELL * CELL, b.y0 / City.CELL * CELL, b.w / City.CELL * CELL, b.d / City.CELL * CELL);
+          ctx.globalAlpha = 1;
+          if (i === selected) {
+            ctx.strokeStyle = '#ffcf57';
+            ctx.lineWidth = 2 / camera.zoom;
+            ctx.strokeRect(b.x0 / City.CELL * CELL, b.y0 / City.CELL * CELL, b.w / City.CELL * CELL, b.d / City.CELL * CELL);
+          }
+        });
+
+        ctx.fillStyle = '#ffcf57';
+        ctx.beginPath();
+        ctx.arc(map.player.x / City.CELL * CELL, map.player.y / City.CELL * CELL, 4, 0, Math.PI * 2);
+        ctx.fill();
+        map.parks.forEach(p => {
+          ctx.fillStyle = p.type === 'tank' ? '#8fd14f' : '#d8d8d8';
+          ctx.fillRect(p.x / City.CELL * CELL - 2, p.y / City.CELL * CELL - 2, 4, 4);
+        });
+        map.crates.forEach(c => {
+          ctx.fillStyle = '#ffe08a';
+          ctx.fillRect(c.x / City.CELL * CELL - 2, c.y / City.CELL * CELL - 2, 4, 4);
+        });
+
+        if (rectStart && rectNow) {
+          const x = Math.min(rectStart.x, rectNow.x) * CELL;
+          const y = Math.min(rectStart.y, rectNow.y) * CELL;
+          const w = (Math.abs(rectNow.x - rectStart.x) + 1) * CELL;
+          const h = (Math.abs(rectNow.y - rectStart.y) + 1) * CELL;
+          ctx.strokeStyle = 'rgba(255,207,87,0.95)';
+          ctx.lineWidth = 2 / camera.zoom;
+          ctx.strokeRect(x, y, w, h);
+        } else if (inBounds(hover.x, hover.y)) {
+          ctx.strokeStyle = 'rgba(255, 240, 180, 0.95)';
+          ctx.lineWidth = 2 / camera.zoom;
+          const r = Math.max(0, (brushSize - 1) / 2);
+          if (mode === 'paint' || mode === 'erase') ctx.strokeRect((hover.x - r) * CELL, (hover.y - r) * CELL, (r * 2 + 1) * CELL, (r * 2 + 1) * CELL);
+          else ctx.strokeRect(hover.x * CELL, hover.y * CELL, CELL, CELL);
+        }
+        ctx.restore();
+      }
+
+      function fitCamera() {
+        const rect = canvas.getBoundingClientRect();
+        const world = SIZE * CELL;
+        const zx = rect.width / (world + 40);
+        const zy = rect.height / (world + 40);
+        camera.zoom = Math.max(camera.minZoom, Math.min(camera.maxZoom, Math.min(zx, zy) * 0.94));
+        camera.x = (rect.width - world * camera.zoom) / 2;
+        camera.y = (rect.height - world * camera.zoom) / 2;
+        scheduleDraw();
+      }
+
+      function exportCity() {
+        const data = currentMap();
+        const result = City.validate(data);
+        if (!result.ok) {
+          console.error('[GTA711 map export]', result.errors);
+          toast('Export blocked — ' + result.errors[0]);
+          refreshValidation();
+          return;
+        }
+        const blob = new Blob([City.exportJs(data)], { type: 'text/javascript' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'city-data.js';
+        a.click();
+        URL.revokeObjectURL(a.href);
+        toast('Downloaded city-data.js');
+      }
+
+      function parseImportedText(text) { return City.parseFile(text); }
+
+      function afterEdit() {
+        refreshAnalysis();
+        queueAutosave();
+        scheduleDraw();
+      }
+
+      buildPalettes();
+      document.getElementById('btnUndo').addEventListener('click', undo);
+      document.getElementById('btnRedo').addEventListener('click', redo);
+      document.getElementById('btnExport').addEventListener('click', exportCity);
+      document.getElementById('btnReload').addEventListener('click', () => { loadFromBlueprint(); pushHistory(); queueAutosave(); toast('Loaded city-data.js'); });
+      document.getElementById('btnZoomIn').addEventListener('click', () => { camera.zoom = Math.min(camera.maxZoom, camera.zoom * 1.2); scheduleDraw(); });
+      document.getElementById('btnZoomOut').addEventListener('click', () => { camera.zoom = Math.max(camera.minZoom, camera.zoom / 1.2); scheduleDraw(); });
+      document.getElementById('btnZoomReset').addEventListener('click', fitCamera);
+      document.getElementById('btnClearAutosave').addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_KEY);
+        statusSave.textContent = 'Autosave cleared';
+        toast('Autosave cleared');
+      });
+      document.getElementById('btnToggleSignals').addEventListener('click', () => {
+        showSignals = !showSignals;
+        document.getElementById('btnToggleSignals').classList.toggle('active', showSignals);
+        scheduleDraw();
+      });
+      document.getElementById('brushRange').addEventListener('input', e => {
+        brushSize = Number(e.target.value) || 9;
+        document.getElementById('brushVal').textContent = String(brushSize);
+        updateToolStatus();
+        scheduleDraw();
+      });
+      document.getElementById('floorRange').addEventListener('input', e => {
+        document.getElementById('floorVal').textContent = e.target.value;
+      });
+      document.querySelectorAll('[data-mode]').forEach(btn => btn.addEventListener('click', () => setMode(btn.getAttribute('data-mode'))));
+      document.getElementById('importFile').addEventListener('change', ev => {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = parseImportedText(String(reader.result || ''));
+            applyMap(data);
+            pushHistory();
+            queueAutosave();
+            toast('Imported ' + file.name);
+          } catch (err) {
+            toast('Import failed');
+            console.error(err);
+          }
+        };
+        reader.readAsText(file);
+        ev.target.value = '';
+      });
+
+      canvas.addEventListener('pointerdown', e => {
+        canvas.setPointerCapture(e.pointerId);
+        if (e.button === 1 || e.button === 2 || e.altKey) {
+          panDrag = { x: e.clientX, y: e.clientY, cx: camera.x, cy: camera.y };
+          return;
+        }
+        const cell = screenToCell(e.clientX, e.clientY);
+        hover = cell;
+        if (mode === 'rect') { rectStart = cell; rectNow = cell; painting = true; scheduleDraw(); return; }
+        painting = true;
+        const changed = applyAt(cell);
+        if (changed || mode === 'select' || mode === 'stamp' || mode === 'spawn') {
+          if (mode !== 'select') pushHistory();
+          afterEdit();
+        } else scheduleDraw();
+      });
+      canvas.addEventListener('pointermove', e => {
+        if (panDrag) {
+          camera.x = panDrag.cx + (e.clientX - panDrag.x);
+          camera.y = panDrag.cy + (e.clientY - panDrag.y);
+          scheduleDraw();
+          return;
+        }
+        const cell = screenToCell(e.clientX, e.clientY);
+        hover = cell;
+        statusCursor.textContent = inBounds(cell.x, cell.y) ? ('Cell ' + cell.x + ',' + cell.y + ' · world ' + (cell.x * 4) + ',' + (cell.y * 4)) : 'Cell —';
+        if (rectStart) { rectNow = cell; scheduleDraw(); return; }
+        if (dragPrefab && painting && selected >= 0) {
+          map.prefabs[selected].x = cell.x * City.CELL - dragPrefab.ox;
+          map.prefabs[selected].y = cell.y * City.CELL - dragPrefab.oy;
+          scheduleDraw();
+          return;
+        }
+        if (painting && (mode === 'paint' || mode === 'erase')) {
+          if (applyAt(cell)) { refreshAnalysis(); scheduleDraw(); }
+        } else scheduleDraw();
+      });
+      canvas.addEventListener('pointerup', () => {
+        if (rectStart && rectNow) {
+          if (fillRect(rectStart.x, rectStart.y, rectNow.x, rectNow.y)) { pushHistory(); afterEdit(); }
+        } else if (painting && (mode === 'paint' || mode === 'erase')) {
+          pushHistory();
+          queueAutosave();
+        } else if (dragPrefab) {
+          pushHistory();
+          afterEdit();
+        }
+        painting = false;
+        panDrag = null;
+        rectStart = null;
+        rectNow = null;
+        dragPrefab = null;
+      });
+      canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+        const before = camera.zoom;
+        camera.zoom = Math.max(camera.minZoom, Math.min(camera.maxZoom, camera.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+        camera.x = mx - (mx - camera.x) * (camera.zoom / before);
+        camera.y = my - (my - camera.y) * (camera.zoom / before);
+        scheduleDraw();
+      }, { passive: false });
+      canvas.addEventListener('contextmenu', e => e.preventDefault());
+      window.addEventListener('keydown', e => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+        if (e.key === ' ') { e.preventDefault(); setMode('erase'); }
+        if (e.key === 'e' || e.key === 'E') setMode('eyedrop');
+        if (e.key === 'f' || e.key === 'F') setMode('fill');
+        if (e.key === 'x' || e.key === 'X') setMode('rect');
+        if (e.key === 'r' || e.key === 'R') {
+          if (selected >= 0) {
+            const p = map.prefabs[selected];
+            if (p.t === 'lamp') { const dx = p.dx || 0, dy = p.dy || -1; p.dx = -dy; p.dy = dx; }
+            else if (p.t === 'bench') p.vert = !p.vert;
+            else p.rot = ((p.rot || 0) + 1) % 4;
+            pushHistory(); afterEdit();
+          }
+        }
+        if ((e.key === 'Delete' || e.key === 'Backspace') && selected >= 0) {
+          map.prefabs.splice(selected, 1);
+          selected = -1;
+          pushHistory(); afterEdit();
+        }
+        if (e.key === '+' || e.key === '=') { camera.zoom = Math.min(camera.maxZoom, camera.zoom * 1.2); scheduleDraw(); }
+        if (e.key === '-' || e.key === '_') { camera.zoom = Math.max(camera.minZoom, camera.zoom / 1.2); scheduleDraw(); }
+        if (e.key === '0') fitCamera();
+      });
+      window.addEventListener('resize', resizeCanvas);
+
+      const restored = tryRestoreAutosave();
+      if (!restored) loadFromBlueprint();
+      history = [cloneState()];
+      historyIndex = 0;
+      updateUndoButtons();
+      resizeCanvas();
+      fitCamera();
+      if (!restored) statusSave.textContent = 'Loaded city-data.js';
+    })();
+  </script>
+</body>
+</html>
