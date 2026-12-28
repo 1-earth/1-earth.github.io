@@ -255,7 +255,7 @@
     pedAlert(v.x,v.y,'honk',42);
   }
 
-  function onVehicleCrash(px,py,hit,a,b){
+  function onVehicleCrash(px,py,hit,a,b,playerCaused){
     if(!B)return;
     pedAlert(px,py,'crash',70);
     if(window.GameAudio){GameAudio.play(hit>35?'dent':'hit',px,py,B.cam);if(hit>30)GameAudio.play('brake',px,py,B.cam);}
@@ -274,7 +274,7 @@
         i++;if(i>7)break;
       }
     }
-    if(st.pursuit){
+    if(st.pursuit&&playerCaused){
       if(st.pursuit.cops.indexOf(a)>=0||st.pursuit.cops.indexOf(b)>=0){
         if(B.P.veh===a||B.P.veh===b)B.addHeat(5);
       }
